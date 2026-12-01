@@ -3,309 +3,143 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Bảng Điều Khiển Quản Trị Viên — Patuhi Admin</title>
+  <meta name="theme-color" content="#f6f7fb">
+  <title>Tổng quan — Patuhi Admin</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/admin.css">
 </head>
-<body class="bg-light">
-  <!-- Admin Header -->
-  <nav class="navbar navbar-expand-lg navbar-dark bg-dark sticky-top py-2">
-    <div class="container-fluid px-4">
-      <a class="navbar-brand d-flex align-items-center gap-2" href="/admin">
-        <i class="bi bi-shield-lock-fill text-warning fs-4"></i>
-        <span class="fw-bold">PATUHI ADMIN DASHBOARD</span>
+<body class="admin-body">
+  <a class="admin-skip-link" href="#admin-main">Đến nội dung chính</a>
+
+  <aside class="admin-sidebar offcanvas-lg offcanvas-start" tabindex="-1" id="adminSidebar" aria-labelledby="admin-brand-name">
+    <div class="admin-brand-row">
+      <a href="/admin" class="admin-brand" aria-label="Patuhi Admin — Tổng quan">
+        <span class="admin-brand-mark"><i class="bi bi-shop-window" aria-hidden="true"></i></span>
+        <span><strong id="admin-brand-name">patuhi<span>.</span></strong><small>Không gian quản trị</small></span>
       </a>
-      <div class="ms-auto d-flex align-items-center gap-3">
-        <a href="/" class="btn btn-outline-light btn-sm rounded-pill px-3">
-          <i class="bi bi-box-arrow-up-right me-1"></i> Xem Trang Chủ
-        </a>
-        <div class="text-white small d-none d-md-inline">
-          Xin chào, <strong id="admin-user-name">Admin</strong>
-        </div>
-        <button class="btn btn-danger btn-sm rounded-pill px-3" onclick="PatuhiApp.logout()">
-          <i class="bi bi-box-arrow-right"></i>
-        </button>
-      </div>
-    </div>
-  </nav>
-
-  <div class="container-fluid px-4 py-4">
-    <!-- Top Stat Cards (Requirements 32, 33, 34) -->
-    <div class="row g-3 mb-4" id="stats-row">
-      <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card p-3 border-start border-warning border-4">
-          <div class="d-flex justify-content-between align-items-center">
-            <div>
-              <span class="text-muted small fw-semibold text-uppercase">Tổng Người Dùng</span>
-              <h3 class="fw-bold my-1 text-dark" id="stat-total-users">--</h3>
-              <span class="badge bg-success-subtle text-success" id="stat-active-users">-- Hoạt động</span>
-              <span class="badge bg-danger-subtle text-danger" id="stat-locked-users">-- Khóa</span>
-            </div>
-            <div class="bg-warning-subtle text-warning p-3 rounded-circle">
-              <i class="bi bi-people-fill fs-3"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card p-3 border-start border-primary border-4">
-          <div class="d-flex justify-content-between align-items-center">
-            <div>
-              <span class="text-muted small fw-semibold text-uppercase">Tin Đang Đăng</span>
-              <h3 class="fw-bold my-1 text-dark" id="stat-total-products">--</h3>
-              <span class="badge bg-primary-subtle text-primary" id="stat-approved-products">-- Đã duyệt</span>
-              <span class="badge bg-info-subtle text-info" id="stat-sold-products">-- Đã bán</span>
-            </div>
-            <div class="bg-primary-subtle text-primary p-3 rounded-circle">
-              <i class="bi bi-tags-fill fs-3"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card p-3 border-start border-danger border-4">
-          <div class="d-flex justify-content-between align-items-center">
-            <div>
-              <span class="text-muted small fw-semibold text-uppercase">Tin Chờ Duyệt</span>
-              <h3 class="fw-bold my-1 text-danger" id="stat-pending-products">--</h3>
-              <span class="text-muted small">Cần BQT kiểm duyệt ngay</span>
-            </div>
-            <div class="bg-danger-subtle text-danger p-3 rounded-circle">
-              <i class="bi bi-hourglass-top fs-3"></i>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="col-sm-6 col-xl-3">
-        <div class="card stat-card p-3 border-start border-secondary border-4">
-          <div class="d-flex justify-content-between align-items-center">
-            <div>
-              <span class="text-muted small fw-semibold text-uppercase">Báo Cáo Vi Phạm</span>
-              <h3 class="fw-bold my-1 text-dark" id="stat-total-reports">--</h3>
-              <span class="badge bg-warning-subtle text-warning" id="stat-pending-reports">-- Chờ xử lý</span>
-            </div>
-            <div class="bg-secondary-subtle text-secondary p-3 rounded-circle">
-              <i class="bi bi-exclamation-diamond-fill fs-3"></i>
-            </div>
-          </div>
-        </div>
-      </div>
+      <button class="admin-icon-button d-lg-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#adminSidebar" aria-label="Đóng menu"><i class="bi bi-x-lg"></i></button>
     </div>
 
-    <!-- Navigation Tabs -->
-    <ul class="nav nav-pills bg-white p-2 rounded-4 shadow-sm mb-4">
-      <li class="nav-item">
-        <button class="nav-link active fw-semibold" id="tab-btn-pending" onclick="switchAdminTab('pending')">
-          <i class="bi bi-check-circle me-1"></i> Duyệt Tin Đăng (<span id="badge-pending-count">0</span>)
-        </button>
-      </li>
-      <li class="nav-item">
-        <button class="nav-link fw-semibold" id="tab-btn-users" onclick="switchAdminTab('users')">
-          <i class="bi bi-person-lines-fill me-1"></i> Quản Lý Người Dùng
-        </button>
-      </li>
-      <li class="nav-item">
-        <button class="nav-link fw-semibold" id="tab-btn-categories" onclick="switchAdminTab('categories')">
-          <i class="bi bi-grid-fill me-1"></i> Quản Lý Danh Mục
-        </button>
-      </li>
-      <li class="nav-item">
-        <button class="nav-link fw-semibold" id="tab-btn-reports" onclick="switchAdminTab('reports')">
-          <i class="bi bi-flag-fill me-1"></i> Xử Lý Báo Cáo Vi Phạm
-        </button>
-      </li>
-      <li class="nav-item">
-        <button class="nav-link fw-semibold" id="tab-btn-comments" onclick="switchAdminTab('comments')">
-          <i class="bi bi-chat-square-text me-1"></i> Duyệt Bình Luận (<span id="badge-pending-comments">0</span>)
-        </button>
-      </li>
-    </ul>
+    <div class="admin-nav-label">QUẢN LÝ CHUNG</div>
+    <nav class="admin-nav" aria-label="Menu quản trị">
+      <button class="admin-nav-item active" id="tab-btn-overview" data-admin-tab="overview" aria-current="page" aria-controls="admin-tab-overview"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Tổng quan</span></button>
+      <button class="admin-nav-item" id="tab-btn-pending" data-admin-tab="pending" aria-controls="admin-tab-pending"><i class="bi bi-bag" aria-hidden="true"></i><span>Tin đăng</span><span class="admin-nav-count" id="badge-pending-count">—</span></button>
+      <button class="admin-nav-item" id="tab-btn-products" data-admin-tab="products" aria-controls="admin-tab-products"><i class="bi bi-box-seam" aria-hidden="true"></i><span>Quản lý sản phẩm</span></button>
+      <button class="admin-nav-item" id="tab-btn-users" data-admin-tab="users" aria-controls="admin-tab-users"><i class="bi bi-people" aria-hidden="true"></i><span>Người dùng</span></button>
+      <button class="admin-nav-item" id="tab-btn-categories" data-admin-tab="categories" aria-controls="admin-tab-categories"><i class="bi bi-collection" aria-hidden="true"></i><span>Danh mục</span></button>
+      <div class="admin-nav-label">KIỂM DUYỆT NỘI DUNG</div>
+      <button class="admin-nav-item" id="tab-btn-reports" data-admin-tab="reports" aria-controls="admin-tab-reports"><i class="bi bi-flag" aria-hidden="true"></i><span>Báo cáo vi phạm</span><span class="admin-nav-count tone-rose" id="badge-pending-reports">—</span></button>
+      <button class="admin-nav-item" id="tab-btn-comments" data-admin-tab="comments" aria-controls="admin-tab-comments"><i class="bi bi-chat-square-text" aria-hidden="true"></i><span>Bình luận</span><span class="admin-nav-count" id="badge-pending-comments">—</span></button>
+    </nav>
 
-    <!-- Tab 1: Duyệt Tin Đăng (Requirement 27) -->
-    <div id="admin-tab-pending" class="card border-0 shadow-sm rounded-4 p-4 bg-white">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0">Danh sách tin đăng chờ duyệt</h5>
-        <select id="pending-status-filter" class="form-select form-select-sm w-auto" onchange="loadAdminProducts()">
-          <option value="pending" selected>Chờ duyệt (Pending)</option>
-          <option value="approved">Đã duyệt (Approved)</option>
-          <option value="rejected">Bị từ chối (Rejected)</option>
-          <option value="all">Tất cả tin</option>
-        </select>
-      </div>
-      <div id="admin-products-container">
-        <div class="text-center py-4 text-muted">Đang tải tin đăng...</div>
-      </div>
+    <div class="admin-sidebar-bottom">
+      <a href="/" class="admin-store-link"><span class="admin-store-icon"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></span><span><strong>Ghé thăm cửa hàng</strong><small>Mở giao diện Patuhi</small></span><i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+      <div class="admin-account"><span class="admin-avatar tone-amber" id="admin-user-initials">A</span><div class="admin-account-info"><strong id="admin-user-name">Quản trị viên</strong><span>Quản trị viên</span></div><button class="admin-icon-button" id="admin-logout" aria-label="Đăng xuất" title="Đăng xuất"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button></div>
     </div>
+  </aside>
 
-    <!-- Tab 2: Quản Lý Người Dùng & Khóa/Mở Khóa (Requirements 28, 29) -->
-    <div id="admin-tab-users" class="card border-0 shadow-sm rounded-4 p-4 bg-white d-none">
-      <div class="row g-2 mb-3 align-items-center">
-        <div class="col-md-5">
-          <input type="text" id="admin-search-user" class="form-control" placeholder="Tìm theo username, tên, email..." oninput="loadAdminUsers()">
-        </div>
-        <div class="col-md-3">
-          <select id="admin-filter-role" class="form-select" onchange="loadAdminUsers()">
-            <option value="all">Tất cả vai trò</option>
-            <option value="member">Thành viên (Member)</option>
-            <option value="admin">Quản trị viên (Admin)</option>
-          </select>
-        </div>
-        <div class="col-md-3">
-          <select id="admin-filter-status" class="form-select" onchange="loadAdminUsers()">
-            <option value="all">Tất cả trạng thái</option>
-            <option value="active">Đang hoạt động</option>
-            <option value="locked">Bị khóa</option>
-          </select>
-        </div>
-      </div>
-      <div id="admin-users-container">
-        <div class="text-center py-4 text-muted">Đang tải người dùng...</div>
-      </div>
-    </div>
+  <div class="admin-workspace">
+    <header class="admin-topbar">
+      <div class="admin-breadcrumb"><button class="admin-icon-button d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#adminSidebar" aria-controls="adminSidebar" aria-label="Mở menu quản trị"><i class="bi bi-list" aria-hidden="true"></i></button><span class="admin-breadcrumb-home"><i class="bi bi-house-door" aria-hidden="true"></i><span>Quản trị</span></span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="admin-breadcrumb-current">Tổng quan</strong></div>
+      <div class="admin-topbar-right"><span class="admin-workspace-label"><span class="admin-dot"></span>Patuhi Marketplace</span><a href="/" class="admin-icon-button" title="Xem website" aria-label="Xem website"><i class="bi bi-arrow-up-right-square" aria-hidden="true"></i></a></div>
+    </header>
 
-    <!-- Tab 3: Quản Lý Danh Mục (Requirement 30) -->
-    <div id="admin-tab-categories" class="card border-0 shadow-sm rounded-4 p-4 bg-white d-none">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0">Danh sách danh mục sản phẩm</h5>
-        <button class="btn btn-warning text-dark fw-bold btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#categoryModal" onclick="prepareAddCategory()">
-          <i class="bi bi-plus-lg me-1"></i> Thêm Danh Mục Mới
-        </button>
+    <main class="admin-content" id="admin-main" tabindex="-1">
+      <div class="admin-page-heading">
+        <div><p class="admin-eyebrow">PATUHI ADMIN</p><h1 id="admin-page-title">Tổng quan</h1><p id="admin-page-description">Một góc nhìn rõ ràng về hoạt động trên sàn của bạn.</p></div>
+        <div class="admin-heading-actions"><span class="admin-date" id="admin-today"></span><button class="btn admin-btn-secondary" id="admin-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span>Làm mới</span></button></div>
       </div>
-      <div id="admin-categories-container">
-        <div class="text-center py-4 text-muted">Đang tải danh mục...</div>
-      </div>
-    </div>
+      <div id="dashboard-feedback" class="admin-feedback d-none" role="alert"></div>
 
-    <!-- Tab 4: Xử Lý Báo Cáo Vi Phạm (Requirement 31) -->
-    <div id="admin-tab-reports" class="card border-0 shadow-sm rounded-4 p-4 bg-white d-none">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h5 class="fw-bold mb-0">Báo cáo vi phạm từ cộng đồng</h5>
-        <select id="admin-filter-report-status" class="form-select form-select-sm w-auto" onchange="loadAdminReports()">
-          <option value="all">Tất cả báo cáo</option>
-          <option value="pending" selected>Chờ xử lý (Pending)</option>
-          <option value="resolved">Đã giải quyết (Resolved)</option>
-          <option value="dismissed">Đã bác bỏ (Dismissed)</option>
-        </select>
-      </div>
-      <div id="admin-reports-container">
-        <div class="text-center py-4 text-muted">Đang tải báo cáo...</div>
-      </div>
-    </div>
+      <section id="admin-tab-overview" class="admin-tab" aria-labelledby="tab-btn-overview">
+        <div class="admin-welcome">
+          <div><span class="admin-welcome-tag"><span class="admin-dot"></span>Cùng xây dựng cộng đồng mua bán tốt hơn</span><h2 id="admin-welcome-title">Chào mừng trở lại!</h2><p>Theo dõi hoạt động, kết nối người dùng và chăm chút từng tin đăng.</p><button class="btn admin-btn-primary" data-admin-tab="pending" data-status="pending">Kiểm duyệt tin đăng<i class="bi bi-arrow-right" aria-hidden="true"></i></button></div>
+          <div class="admin-welcome-art" aria-hidden="true"><div class="admin-art-circle"></div><div class="admin-art-card"><span class="admin-art-icon"><i class="bi bi-bag-check"></i></span><span class="admin-art-line"></span><span class="admin-art-line short"></span><span class="admin-art-check"><i class="bi bi-check-lg"></i></span></div><span class="admin-art-spark">✦</span></div>
+        </div>
 
-    <div id="admin-tab-comments" class="card border-0 shadow-sm rounded-4 p-4 bg-white d-none">
-      <div class="row g-2 mb-3 align-items-center">
-        <div class="col-md-4"><h5 class="fw-bold mb-0">Quản lý bình luận sản phẩm</h5></div>
-        <div class="col-md-4">
-          <input type="search" id="admin-search-comment" class="form-control" placeholder="Tìm nội dung, sản phẩm, người dùng..." oninput="scheduleCommentReload()">
+        <div class="admin-stat-grid" id="stats-row">
+          <button class="admin-stat-card" data-admin-tab="users"><span class="admin-stat-top"><span>Người dùng</span><span class="admin-stat-icon tone-blue"><i class="bi bi-people" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="stat-total-users">—</strong><span class="admin-stat-meta"><span id="stat-active-users">— hoạt động</span><span class="admin-meta-divider">·</span><span id="stat-locked-users">— bị khóa</span></span><span class="admin-stat-link">Quản lý người dùng <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></button>
+          <button class="admin-stat-card" data-admin-tab="pending" data-status="all"><span class="admin-stat-top"><span>Tổng tin đăng</span><span class="admin-stat-icon tone-sage"><i class="bi bi-bag" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="stat-total-products">—</strong><span class="admin-stat-meta"><span id="stat-approved-products">— đã duyệt</span><span class="admin-meta-divider">·</span><span id="stat-sold-products">— đã bán</span></span><span class="admin-stat-link">Xem tất cả tin <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></button>
+          <button class="admin-stat-card" data-admin-tab="pending" data-status="pending"><span class="admin-stat-top"><span>Tin chờ duyệt</span><span class="admin-stat-icon tone-amber"><i class="bi bi-hourglass-split" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="stat-pending-products">—</strong><span class="admin-stat-meta">Đang chờ bạn kiểm duyệt</span><span class="admin-stat-link">Xử lý tin đăng <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></button>
+          <button class="admin-stat-card" data-admin-tab="reports" data-status="pending"><span class="admin-stat-top"><span>Báo cáo vi phạm</span><span class="admin-stat-icon tone-rose"><i class="bi bi-flag" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="stat-total-reports">—</strong><span class="admin-stat-meta" id="stat-pending-reports">— báo cáo chờ xử lý</span><span class="admin-stat-link">Xem báo cáo <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span></button>
         </div>
-        <div class="col-md-4">
-          <select id="comment-status-filter" class="form-select" onchange="loadAdminComments()">
-            <option value="PENDING" selected>Chờ duyệt</option>
-            <option value="APPROVED">Đã duyệt</option>
-            <option value="REJECTED">Bị từ chối</option>
-            <option value="all">Tất cả bình luận</option>
-          </select>
+
+        <div class="admin-overview-grid">
+          <section class="admin-panel"><div class="admin-panel-heading"><div><h2>Tin đăng mới chờ duyệt</h2><p>Những tin đăng cần được bạn xem xét.</p></div><button class="admin-text-button" data-admin-tab="pending" data-status="pending">Xem tất cả <i class="bi bi-arrow-right" aria-hidden="true"></i></button></div><div id="overview-products-container" aria-live="polite"></div></section>
+          <section class="admin-panel admin-priority-panel"><div class="admin-panel-heading"><div><h2>Cần bạn chú ý</h2><p>Các công việc đang chờ xử lý.</p></div><span class="admin-panel-icon"><i class="bi bi-lightning-charge" aria-hidden="true"></i></span></div><div id="admin-priority-list" class="admin-priority-list"></div><div class="admin-priority-note"><i class="bi bi-shield-check" aria-hidden="true"></i><span>Kiểm duyệt thường xuyên giúp cộng đồng mua bán an toàn hơn.</span></div></section>
         </div>
-      </div>
-      <div id="admin-comments-container"><div class="text-center py-4 text-muted">Chọn mục Duyệt Bình Luận để tải dữ liệu...</div></div>
-    </div>
+        <div class="admin-overview-bottom">
+          <section class="admin-panel"><div class="admin-panel-heading"><div><h2>Danh mục nổi bật</h2><p>Phân bổ tin đăng theo danh mục.</p></div><span class="admin-panel-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span></div><div class="admin-category-chart" id="admin-category-chart"></div></section>
+          <section class="admin-panel"><div class="admin-panel-heading"><div><h2>Trạng thái tin đăng</h2><p>Tổng hợp toàn bộ nội dung trên sàn.</p></div></div><div class="admin-status-chart" id="admin-status-chart"></div></section>
+        </div>
+      </section>
+
+      <section id="admin-tab-pending" class="admin-tab d-none" aria-labelledby="tab-btn-pending">
+        <div class="admin-panel admin-list-panel">
+          <div class="admin-panel-heading"><div><h2>Danh sách tin đăng <span class="admin-count-label" id="pending-result-count">—</span></h2><p>Kiểm tra thông tin và duyệt nội dung trước khi hiển thị.</p></div><span class="admin-panel-icon"><i class="bi bi-bag-check" aria-hidden="true"></i></span></div>
+          <div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-product" class="form-control" placeholder="Tìm theo tiêu đề tin đăng..." aria-label="Tìm tin đăng"></div><select id="pending-status-filter" class="form-select" aria-label="Trạng thái tin đăng"><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Bị từ chối</option><option value="sold">Đã bán</option><option value="hidden">Đã ẩn</option><option value="all">Tất cả trạng thái</option></select><select id="pending-limit" class="form-select admin-limit" aria-label="Số tin mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="pending"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div>
+          <div id="admin-products-container" class="admin-list-content" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="admin-tab-products" class="admin-tab d-none" aria-labelledby="tab-btn-products">
+        <div class="admin-panel admin-list-panel">
+          <div class="admin-panel-heading"><div><h2>Sản phẩm đã đăng <span class="admin-count-label" id="products-result-count">—</span></h2><p>Quản lý toàn bộ sản phẩm, trạng thái hiển thị và người đăng.</p></div><span class="admin-panel-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span></div>
+          <div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-all-product" class="form-control" placeholder="Tìm tiêu đề hoặc tên người đăng..." aria-label="Tìm sản phẩm"></div><select id="all-products-status-filter" class="form-select" aria-label="Lọc trạng thái sản phẩm"><option value="all">Tất cả trạng thái</option><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="sold">Đã bán</option><option value="rejected">Bị từ chối</option><option value="hidden">Đã ẩn</option></select><select id="all-products-limit" class="form-select admin-limit" aria-label="Số sản phẩm mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="products"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div>
+          <div id="admin-all-products-container" class="admin-list-content" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="admin-tab-users" class="admin-tab d-none" aria-labelledby="tab-btn-users">
+        <div class="admin-panel admin-list-panel">
+          <div class="admin-panel-heading"><div><h2>Danh sách người dùng <span class="admin-count-label" id="users-result-count">—</span></h2><p>Quản lý tài khoản, phân quyền và trạng thái hoạt động.</p></div><span class="admin-panel-icon"><i class="bi bi-people" aria-hidden="true"></i></span></div>
+          <div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-user" class="form-control" placeholder="Tìm tên, tài khoản, email..." aria-label="Tìm người dùng"></div><select id="admin-filter-role" class="form-select" aria-label="Vai trò người dùng"><option value="all">Tất cả vai trò</option><option value="member">Thành viên</option><option value="admin">Quản trị viên</option><option value="guest">Khách</option></select><select id="admin-filter-status" class="form-select" aria-label="Trạng thái tài khoản"><option value="all">Tất cả trạng thái</option><option value="active">Đang hoạt động</option><option value="locked">Đã khóa</option></select><select id="users-limit" class="form-select admin-limit" aria-label="Số người dùng mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="users"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div>
+          <div id="admin-users-container" class="admin-list-content" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="admin-tab-categories" class="admin-tab d-none" aria-labelledby="tab-btn-categories">
+        <div class="admin-panel admin-list-panel"><div class="admin-panel-heading"><div><h2>Danh mục sản phẩm <span class="admin-count-label" id="categories-result-count">—</span></h2><p>Sắp xếp sản phẩm để người mua tìm thấy điều họ cần.</p></div><button class="btn admin-btn-primary" id="admin-add-category"><i class="bi bi-plus-lg" aria-hidden="true"></i>Thêm danh mục</button></div><div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-category" class="form-control" placeholder="Tìm tên danh mục..." aria-label="Tìm danh mục"></div><span class="admin-toolbar-hint"><i class="bi bi-grid" aria-hidden="true"></i>Một nơi quản lý tất cả danh mục</span></div><div id="admin-categories-container" class="admin-category-grid" aria-live="polite"></div></div>
+      </section>
+
+      <section id="admin-tab-reports" class="admin-tab d-none" aria-labelledby="tab-btn-reports">
+        <div class="admin-panel admin-list-panel"><div class="admin-panel-heading"><div><h2>Báo cáo từ cộng đồng <span class="admin-count-label" id="reports-result-count">—</span></h2><p>Xem xét phản ánh và giữ cho hoạt động mua bán minh bạch.</p></div><span class="admin-panel-icon tone-rose"><i class="bi bi-flag" aria-hidden="true"></i></span></div><div class="admin-toolbar"><select id="admin-filter-report-status" class="form-select" aria-label="Trạng thái báo cáo"><option value="pending">Chờ xử lý</option><option value="reviewed">Đã xem xét</option><option value="resolved">Đã giải quyết</option><option value="dismissed">Đã bác bỏ</option><option value="all">Tất cả báo cáo</option></select><select id="reports-limit" class="form-select admin-limit" aria-label="Số báo cáo mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="reports"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button><span class="admin-toolbar-hint"><i class="bi bi-shield-check" aria-hidden="true"></i>Mỗi phản ánh đều được lắng nghe</span></div><div id="admin-reports-container" class="admin-list-content" aria-live="polite"></div></div>
+      </section>
+
+      <section id="admin-tab-comments" class="admin-tab d-none" aria-labelledby="tab-btn-comments">
+        <div class="admin-panel admin-list-panel"><div class="admin-panel-heading"><div><h2>Bình luận sản phẩm <span class="admin-count-label" id="comments-result-count">—</span></h2><p>Duyệt đánh giá và quản lý trao đổi trong cộng đồng.</p></div><span class="admin-panel-icon"><i class="bi bi-chat-square-text" aria-hidden="true"></i></span></div><div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-comment" class="form-control" placeholder="Tìm nội dung, sản phẩm, người dùng..." aria-label="Tìm bình luận"></div><select id="comment-status-filter" class="form-select" aria-label="Trạng thái bình luận"><option value="PENDING">Chờ duyệt</option><option value="APPROVED">Đã duyệt</option><option value="REJECTED">Bị từ chối</option><option value="all">Tất cả bình luận</option></select><select id="comments-limit" class="form-select admin-limit" aria-label="Số bình luận mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="comments"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div><div id="admin-comments-container" class="admin-list-content" aria-live="polite"></div></div>
+      </section>
+      <div class="admin-page-footer"><span>© 2026 Patuhi. Kết nối những giá trị mới.</span><span id="admin-last-updated" role="status">Đang kết nối dữ liệu...</span></div>
+    </main>
   </div>
 
-  <!-- Modal Tạo/Sửa Danh Mục -->
-  <div class="modal fade" id="categoryModal" tabindex="-1">
-    <div class="modal-dialog">
-      <div class="modal-content rounded-4 border-0 shadow">
-        <div class="modal-header border-0 pb-0">
-          <h5 class="modal-title fw-bold" id="catModalTitle">Thêm Danh Mục Mới</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body">
-          <form id="category-form" onsubmit="handleSaveCategory(event)">
-            <input type="hidden" id="cat-id">
-            <div class="mb-3">
-              <label class="form-label fw-semibold">Tên danh mục (*)</label>
-              <input type="text" class="form-control" id="cat-name" required placeholder="Ví dụ: Thiết Bị Âm Thanh">
-            </div>
-            <div class="mb-3">
-              <label class="form-label fw-semibold">Icon Bootstrap Icons (VD: bi-headphones, bi-laptop)</label>
-              <input type="text" class="form-control" id="cat-icon" placeholder="bi-grid">
-            </div>
-            <div class="mb-3">
-              <label class="form-label fw-semibold">Mô tả ngắn</label>
-              <textarea class="form-control" id="cat-description" rows="2"></textarea>
-            </div>
-            <div class="d-flex justify-content-end gap-2">
-              <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
-              <button type="submit" class="btn btn-warning text-dark fw-bold rounded-pill px-4">Lưu lại</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
+  <div class="modal fade" id="categoryModal" tabindex="-1" aria-labelledby="catModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content admin-modal"><form id="category-form">
+      <div class="modal-header"><div><span class="admin-eyebrow">DANH MỤC SẢN PHẨM</span><h2 class="modal-title" id="catModalTitle">Thêm danh mục</h2></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>
+      <div class="modal-body"><div class="admin-category-preview"><span class="admin-category-icon tone-amber"><i class="bi bi-grid" id="cat-icon-preview" aria-hidden="true"></i></span><div><strong id="cat-name-preview">Danh mục mới</strong><span>Giúp sản phẩm được tìm thấy dễ dàng hơn</span></div></div><input type="hidden" id="cat-id"><div class="mb-3"><label for="cat-name" class="form-label">Tên danh mục <span class="text-danger">*</span></label><input type="text" class="form-control" id="cat-name" required maxlength="100" placeholder="Ví dụ: Thiết bị âm thanh"></div><div class="mb-3"><label for="cat-icon" class="form-label">Biểu tượng</label><select class="form-select" id="cat-icon"><option value="bi-grid">▦ &nbsp; Tổng hợp</option><option value="bi-phone">Điện thoại</option><option value="bi-laptop">Máy tính</option><option value="bi-headphones">Âm thanh</option><option value="bi-camera">Máy ảnh</option><option value="bi-bicycle">Xe cộ</option><option value="bi-house-door">Nhà cửa</option><option value="bi-bag">Thời trang</option><option value="bi-watch">Đồng hồ</option><option value="bi-controller">Trò chơi</option><option value="bi-book">Sách</option><option value="bi-heart">Sức khỏe & đời sống</option></select></div><div><label for="cat-description" class="form-label">Mô tả</label><textarea class="form-control" id="cat-description" rows="3" maxlength="500" placeholder="Một vài dòng giới thiệu về danh mục..."></textarea></div><div class="admin-form-error d-none" id="category-error" role="alert"></div></div>
+      <div class="modal-footer"><button type="button" class="btn admin-btn-secondary" data-bs-dismiss="modal">Hủy bỏ</button><button type="submit" class="btn admin-btn-primary" id="cat-save-button"><i class="bi bi-check-lg" aria-hidden="true"></i>Lưu danh mục</button></div>
+    </form></div></div>
   </div>
 
-  <!-- Modal Từ Chối Tin Đăng Kèm Lý Do -->
-  <div class="modal fade" id="rejectProductModal" tabindex="-1">
-    <div class="modal-dialog">
-      <div class="modal-content rounded-4 border-0 shadow">
-        <div class="modal-header border-0 pb-0">
-          <h5 class="modal-title fw-bold text-danger">Từ Chối Duyệt Tin Đăng</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body">
-          <input type="hidden" id="reject-prod-id">
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Lý do từ chối (*)</label>
-            <textarea class="form-control" id="reject-reason" rows="3" required placeholder="Nêu rõ lý do để người bán điều chỉnh lại tin đăng..."></textarea>
-          </div>
-          <div class="d-flex justify-content-end gap-2">
-            <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
-            <button type="button" class="btn btn-danger rounded-pill px-4" onclick="confirmRejectProduct()">Xác nhận từ chối</button>
-          </div>
-        </div>
+  <div class="modal fade" id="adminActionModal" tabindex="-1" aria-labelledby="admin-action-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content admin-modal"><form id="admin-action-form">
+      <div class="modal-header"><div><span class="admin-action-icon tone-amber" id="admin-action-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span><h2 class="modal-title" id="admin-action-title">Xác nhận thao tác</h2></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>
+      <div class="modal-body">
+        <p class="admin-action-description" id="admin-action-description"></p>
+        <div id="admin-action-decision-group" class="d-none mb-3"><label for="admin-action-decision" class="form-label">Hướng xử lý</label><select class="form-select" id="admin-action-decision"><option value="resolved_hide">Xác nhận vi phạm và gỡ tin đăng</option><option value="resolved">Đã giải quyết, giữ tin đăng</option><option value="reviewed">Đánh dấu đã xem xét</option><option value="dismissed">Bác bỏ báo cáo</option></select></div>
+        <div id="admin-action-product-status-group" class="d-none mb-3"><label for="admin-action-product-status" class="form-label">Trạng thái sản phẩm</label><select id="admin-action-product-status" class="form-select"><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt / Đang hiển thị</option><option value="sold">Đã bán</option><option value="hidden">Đã ẩn</option><option value="rejected">Bị từ chối</option></select></div>
+        <div id="admin-action-note-group" class="d-none"><label for="admin-action-note" class="form-label" id="admin-action-note-label">Ghi chú xử lý</label><textarea class="form-control" id="admin-action-note" rows="4" maxlength="2000"></textarea></div>
+        <div id="admin-action-role-group" class="d-none"><label for="admin-action-role" class="form-label">Vai trò mới</label><select id="admin-action-role" class="form-select"><option value="member">Thành viên</option><option value="admin">Quản trị viên</option><option value="guest">Khách</option></select></div>
+        <div id="admin-action-error" class="admin-form-error d-none" role="alert"></div>
       </div>
-    </div>
+      <div class="modal-footer"><button type="button" class="btn admin-btn-secondary" data-bs-dismiss="modal">Hủy bỏ</button><button type="submit" class="btn admin-btn-primary" id="admin-action-confirm">Xác nhận</button></div>
+    </form></div></div>
   </div>
 
-  <!-- Modal Xem Chi Tiết Bình Luận -->
-  <div class="modal fade" id="commentDetailModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-      <div class="modal-content rounded-4 border-0 shadow">
-        <div class="modal-header border-0 pb-0">
-          <h5 class="modal-title fw-bold"><i class="bi bi-chat-square-text text-warning me-2"></i>Chi tiết bình luận</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body">
-          <div class="d-flex align-items-center gap-3 mb-3">
-            <img id="comment-detail-avatar" src="" class="rounded-circle" width="48" height="48" style="object-fit:cover;" alt="Avatar">
-            <div>
-              <div class="fw-bold" id="comment-detail-name"></div>
-              <div class="text-muted small" id="comment-detail-username"></div>
-            </div>
-          </div>
-          <dl class="row small mb-3">
-            <dt class="col-sm-3 text-muted">Sản phẩm</dt>
-            <dd class="col-sm-9"><a id="comment-detail-product" href="#" target="_blank" class="text-decoration-none"></a></dd>
-            <dt class="col-sm-3 text-muted">Thời gian gửi</dt>
-            <dd class="col-sm-9" id="comment-detail-time"></dd>
-            <dt class="col-sm-3 text-muted">Đánh giá</dt>
-            <dd class="col-sm-9" id="comment-detail-rating"></dd>
-            <dt class="col-sm-3 text-muted">Trạng thái</dt>
-            <dd class="col-sm-9"><span class="badge" id="comment-detail-status"></span></dd>
-          </dl>
-          <label class="form-label fw-semibold">Nội dung bình luận</label>
-          <div class="border rounded-3 bg-light p-3" id="comment-detail-content" style="white-space: pre-wrap; word-break: break-word;"></div>
-        </div>
-        <div class="modal-footer border-0 pt-0">
-          <button type="button" class="btn btn-light rounded-pill px-3" data-bs-dismiss="modal">Đóng</button>
-        </div>
-      </div>
-    </div>
-  </div>
+  <div class="modal fade" id="commentDetailModal" tabindex="-1" aria-labelledby="comment-detail-title" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content admin-modal"><div class="modal-header"><div><span class="admin-eyebrow">NỘI DUNG CỘNG ĐỒNG</span><h2 class="modal-title" id="comment-detail-title">Chi tiết bình luận</h2></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body" id="comment-detail-body"></div><div class="modal-footer"><button type="button" class="btn admin-btn-secondary" data-bs-dismiss="modal">Đóng</button></div></div></div></div>
+
+  <div class="modal fade" id="userProfileModal" tabindex="-1" aria-labelledby="user-profile-title" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg"><div class="modal-content admin-modal"><div class="modal-header"><div><span class="admin-eyebrow">HỒ SƠ NGƯỜI DÙNG</span><h2 class="modal-title" id="user-profile-title">Thông tin tài khoản</h2></div><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><div class="modal-body" id="user-profile-body" aria-live="polite"></div><div class="modal-footer"><button type="button" class="btn admin-btn-secondary" data-bs-dismiss="modal">Đóng</button></div></div></div></div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>

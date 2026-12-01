@@ -2,6 +2,7 @@ let editProductId = null;
 let selectedFiles = [];
 let removedImageIds = [];
 let currentPostStep = 1;
+let postImageSelectionError = '';
 let postDraftKey = null;
 let postDraftImageKey = null;
 let postDraftReady = false;
@@ -12,8 +13,72 @@ const postDraftFieldIds = [
   'post-model', 'post-model-other', 'post-condition', 'post-condition-other',
   'post-price', 'post-phone', 'post-location', 'post-description'
 ];
-const phoneBrandOptions = ['Apple', 'Samsung', 'Xiaomi', 'OPPO', 'Vivo', 'Huawei', 'Sony'];
-const phoneModelOptions = ['iPhone', 'Galaxy', 'Redmi', 'OPPO A Series', 'Vivo V Series'];
+const phoneModelsByBrand = {
+  Apple: [
+    'iPhone 4', 'iPhone 4 CDMA', 'iPhone 4s', 'iPhone 5', 'iPhone 5c', 'iPhone 5s',
+    'iPhone 6', 'iPhone 6 Plus', 'iPhone 6s', 'iPhone 6s Plus', 'iPhone SE (thế hệ 1)',
+    'iPhone 7', 'iPhone 7 Plus', 'iPhone 8', 'iPhone 8 Plus', 'iPhone X',
+    'iPhone XS', 'iPhone XS Max', 'iPhone XR', 'iPhone 11', 'iPhone 11 Pro',
+    'iPhone 11 Pro Max', 'iPhone SE (thế hệ 2)', 'iPhone 12 mini', 'iPhone 12',
+    'iPhone 12 Pro', 'iPhone 12 Pro Max', 'iPhone 13 mini', 'iPhone 13',
+    'iPhone 13 Pro', 'iPhone 13 Pro Max', 'iPhone SE (thế hệ 3)', 'iPhone 14',
+    'iPhone 14 Plus', 'iPhone 14 Pro', 'iPhone 14 Pro Max', 'iPhone 15',
+    'iPhone 15 Plus', 'iPhone 15 Pro', 'iPhone 15 Pro Max', 'iPhone 16e',
+    'iPhone 16', 'iPhone 16 Plus', 'iPhone 16 Pro', 'iPhone 16 Pro Max',
+    'iPhone 17', 'iPhone 17 Air', 'iPhone 17 Pro', 'iPhone 17 Pro Max', 'iPhone 17e'
+  ],
+  Samsung: [
+    'Galaxy S25', 'Galaxy S25+', 'Galaxy S25 Ultra', 'Galaxy S24', 'Galaxy S24+',
+    'Galaxy S24 Ultra', 'Galaxy S23', 'Galaxy S23+', 'Galaxy S23 Ultra', 'Galaxy S22',
+    'Galaxy S22+', 'Galaxy S22 Ultra', 'Galaxy S21', 'Galaxy S21+', 'Galaxy S21 Ultra',
+    'Galaxy S20', 'Galaxy S20+', 'Galaxy S20 Ultra', 'Galaxy Note 20', 'Galaxy Note 20 Ultra',
+    'Galaxy Note 10', 'Galaxy Note 10+', 'Galaxy Z Fold 6', 'Galaxy Z Fold 5',
+    'Galaxy Z Fold 4', 'Galaxy Z Fold 3', 'Galaxy Z Flip 6', 'Galaxy Z Flip 5',
+    'Galaxy Z Flip 4', 'Galaxy Z Flip 3', 'Galaxy A56', 'Galaxy A55', 'Galaxy A54',
+    'Galaxy A53', 'Galaxy A35', 'Galaxy A34', 'Galaxy A25', 'Galaxy A15', 'Galaxy A14'
+  ],
+  Xiaomi: [
+    'Xiaomi 15', 'Xiaomi 15 Pro', 'Xiaomi 15 Ultra', 'Xiaomi 14', 'Xiaomi 14 Pro',
+    'Xiaomi 14 Ultra', 'Xiaomi 13', 'Xiaomi 13 Pro', 'Xiaomi 13 Ultra', 'Xiaomi 12',
+    'Xiaomi 12 Pro', 'Xiaomi 12T', 'Xiaomi 12T Pro', 'Redmi Note 14', 'Redmi Note 14 Pro',
+    'Redmi Note 14 Pro+', 'Redmi Note 13', 'Redmi Note 13 Pro', 'Redmi Note 13 Pro+',
+    'Redmi Note 12', 'Redmi Note 12 Pro+', 'Redmi 13C', 'Redmi 12', 'POCO F6',
+    'POCO F6 Pro', 'POCO X6', 'POCO X6 Pro', 'POCO X5 Pro'
+  ],
+  OPPO: [
+    'Find X8', 'Find X8 Pro', 'Find X7', 'Find X7 Ultra', 'Find X6 Pro', 'Find N5',
+    'Find N3', 'Find N2', 'Reno 13', 'Reno 13 Pro', 'Reno 12', 'Reno 12 Pro',
+    'Reno 11', 'Reno 11 Pro', 'Reno 10', 'Reno 10 Pro+', 'A5 Pro', 'A3 Pro',
+    'A78', 'A58', 'A38', 'A18'
+  ],
+  Vivo: [
+    'X200', 'X200 Pro', 'X100', 'X100 Pro', 'X90', 'X90 Pro', 'X80', 'X80 Pro',
+    'V40', 'V40 Pro', 'V30', 'V30 Pro', 'V29', 'V29e', 'V27', 'V27e', 'V25',
+    'Y200', 'Y100', 'Y78', 'Y36', 'Y35', 'Y22s'
+  ],
+  Huawei: [
+    'Pura 70', 'Pura 70 Pro', 'Pura 70 Ultra', 'P60', 'P60 Pro', 'P50', 'P50 Pro',
+    'Mate 70', 'Mate 70 Pro', 'Mate 60', 'Mate 60 Pro', 'Mate 50', 'Mate 50 Pro',
+    'Mate X5', 'Mate X3', 'Nova 13', 'Nova 12', 'Nova 11', 'Nova 10'
+  ],
+  Sony: [
+    'Xperia 1 VII', 'Xperia 1 VI', 'Xperia 1 V', 'Xperia 1 IV', 'Xperia 5 V',
+    'Xperia 5 IV', 'Xperia 10 VI', 'Xperia 10 V', 'Xperia 10 IV', 'Xperia Pro-I'
+  ]
+};
+const phoneBrandOptions = Object.keys(phoneModelsByBrand);
+const postFieldValidationMessages = {
+  'post-category': 'Vui lòng chọn danh mục sản phẩm.',
+  'post-category-other': 'Tên danh mục khác phải từ 1 đến 100 ký tự.',
+  'post-title': 'Tiêu đề tin đăng từ 5 đến 200 ký tự.',
+  'post-brand-other': 'Vui lòng nhập hãng (tối đa 100 ký tự).',
+  'post-model-other': 'Vui lòng nhập model (tối đa 100 ký tự).',
+  'post-condition': 'Vui lòng chọn tình trạng sản phẩm.',
+  'post-condition-other': 'Vui lòng nhập tình trạng sản phẩm (tối đa 100 ký tự).',
+  'post-price': 'Giá sản phẩm phải là số không âm.',
+  'post-description': 'Mô tả sản phẩm phải có ít nhất 10 ký tự.',
+  'post-location': 'Địa chỉ/Khu vực không được để trống.'
+};
 
 document.addEventListener('DOMContentLoaded', async () => {
   const form = document.getElementById('post-product-form');
@@ -34,8 +99,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateOtherCategoryField();
     updateBrandModelOptions();
   });
-  document.getElementById('post-brand').addEventListener('change', () => toggleOtherProductField('brand'));
+  document.getElementById('post-brand').addEventListener('change', () => {
+    document.getElementById('post-brand-search').value = '';
+    filterPostSelectOptions('post-brand-search', 'post-brand', 'post-brand-search-empty');
+    toggleOtherProductField('brand');
+    updateModelOptions();
+  });
   document.getElementById('post-model').addEventListener('change', () => toggleOtherProductField('model'));
+  document.getElementById('post-brand-search').addEventListener('input', () => {
+    filterPostSelectOptions('post-brand-search', 'post-brand', 'post-brand-search-empty');
+  });
+  document.getElementById('post-model-search').addEventListener('input', () => {
+    filterPostSelectOptions('post-model-search', 'post-model', 'post-model-search-empty');
+  });
+  setupPostSearchableSelect('brand');
+  setupPostSearchableSelect('model');
   document.getElementById('post-condition').addEventListener('change', toggleOtherConditionField);
   updateBrandModelOptions();
 
@@ -56,8 +134,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const draft = await restorePostDraft();
   postDraftReady = true;
   form.inert = false;
-  form.addEventListener('input', savePostDraft);
-  form.addEventListener('change', savePostDraft);
+  form.addEventListener('input', handlePostFieldChange);
+  form.addEventListener('change', handlePostFieldChange);
   window.addEventListener('pagehide', savePostDraft);
   document.getElementById('btn-cancel-post').addEventListener('click', async (event) => {
     event.preventDefault();
@@ -133,11 +211,20 @@ async function restorePostDraft() {
   document.getElementById('post-category').value = draft.fields['post-category'] || '';
   updateOtherCategoryField();
   updateBrandModelOptions();
+  const productFieldIds = ['post-brand', 'post-brand-other', 'post-model', 'post-model-other'];
   postDraftFieldIds.forEach((id) => {
+    if (productFieldIds.includes(id)) return;
     if (typeof draft.fields[id] === 'string') document.getElementById(id).value = draft.fields[id];
   });
-  toggleOtherProductField('brand');
-  toggleOtherProductField('model');
+  for (const field of ['brand', 'model']) {
+    if (field === 'model') updateModelOptions();
+    const value = draft.fields[`post-${field}`];
+    if (typeof value === 'string') setProductFieldValue(field, value);
+    const otherValue = draft.fields[`post-${field}-other`];
+    if (value === 'Khác' && typeof otherValue === 'string') {
+      document.getElementById(`post-${field}-other`).value = otherValue;
+    }
+  }
   toggleOtherConditionField();
   removedImageIds = Array.isArray(draft.removedImageIds) ? draft.removedImageIds : [];
   removedImageIds.forEach((id) => document.getElementById(`exist-img-${id}`)?.remove());
@@ -178,37 +265,104 @@ function updateOtherCategoryField() {
   input.required = isOther;
   if (!isOther) {
     input.value = '';
-    input.classList.remove('is-invalid');
+    setPostFieldError(input, '');
   }
 }
 
 function updateBrandModelOptions() {
+  document.getElementById('post-brand-search').value = '';
   const category = document.getElementById('post-category');
   const isPhone = category.selectedOptions[0]?.textContent.toLowerCase().includes('điện thoại');
+  const brand = getProductFieldValue('brand');
+  const model = getProductFieldValue('model');
+  const select = document.getElementById('post-brand');
+  const values = isPhone ? phoneBrandOptions : [];
+  select.innerHTML = '<option value="">-- Chọn hãng --</option>' +
+    values.map((value) => `<option value="${value}">${value}</option>`).join('') +
+    '<option value="Khác">Khác</option>';
 
-  for (const [field, options] of [['brand', phoneBrandOptions], ['model', phoneModelOptions]]) {
-    const select = document.getElementById(`post-${field}`);
-    const previousValue = getProductFieldValue(field);
-    const values = isPhone ? options : [];
-    select.innerHTML = '<option value="">-- Chọn --</option>' +
-      values.map((value) => `<option value="${value}">${value}</option>`).join('') +
-      `<option value="Khác">${field === 'model' ? 'Tự nhập' : 'Khác'}</option>`;
-
-    if (values.includes(previousValue)) {
-      select.value = previousValue;
-      toggleOtherProductField(field);
-    } else if (previousValue) {
-      select.value = 'Khác';
-      toggleOtherProductField(field);
-      document.getElementById(`post-${field}-other`).value = previousValue;
-    } else if (!isPhone) {
-      select.value = 'Khác';
-      toggleOtherProductField(field);
-    } else {
-      select.value = '';
-      toggleOtherProductField(field);
-    }
+  if (brand) {
+    setProductFieldValue('brand', brand);
+  } else {
+    select.value = isPhone ? '' : 'Khác';
+    toggleOtherProductField('brand');
   }
+  filterPostSelectOptions('post-brand-search', 'post-brand', 'post-brand-search-empty');
+  updateModelOptions(model);
+}
+
+function updateModelOptions(model = '') {
+  const search = document.getElementById('post-model-search');
+  search.value = '';
+  const category = document.getElementById('post-category');
+  const isPhone = category.selectedOptions[0]?.textContent.toLowerCase().includes('điện thoại');
+  const brand = document.getElementById('post-brand').value;
+  const values = isPhone ? phoneModelsByBrand[brand] || [] : [];
+  const select = document.getElementById('post-model');
+  const input = document.getElementById('post-model-other');
+  select.innerHTML = '<option value="">-- Chọn model --</option>' +
+    values.map((value) => `<option value="${value}">${value}</option>`).join('') +
+    '<option value="Khác">Tự nhập</option>';
+  select.value = !isPhone || brand === 'Khác' ? 'Khác' : '';
+  input.value = '';
+  setPostFieldError(select, '');
+  setPostFieldError(input, '');
+  toggleOtherProductField('model');
+  if (model) setProductFieldValue('model', model);
+  filterPostSelectOptions('post-model-search', 'post-model', 'post-model-search-empty');
+}
+
+function normalizePostSearchText(value) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi');
+}
+
+function filterPostSelectOptions(searchId, selectId, emptyId) {
+  const query = normalizePostSearchText(document.getElementById(searchId).value.trim());
+  const select = document.getElementById(selectId);
+  const field = selectId === 'post-brand' ? 'brand' : 'model';
+  const list = document.getElementById(`post-${field}-options`);
+  const options = [...select.options].filter((option) => option.value && normalizePostSearchText(option.textContent).includes(query));
+  list.replaceChildren();
+  options.forEach((option) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'dropdown-item post-search-option';
+    button.textContent = option.textContent;
+    button.setAttribute('role', 'option');
+    button.setAttribute('aria-selected', String(option.value === select.value));
+    button.addEventListener('click', () => {
+      select.value = option.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      bootstrap.Dropdown.getOrCreateInstance(document.getElementById(`post-${field}-picker`)).hide();
+    });
+    list.appendChild(button);
+  });
+  document.getElementById(emptyId).hidden = !query || options.length > 0;
+  syncPostSearchableSelect(field);
+}
+
+function syncPostSearchableSelect(field) {
+  const select = document.getElementById(`post-${field}`);
+  const label = document.getElementById(`post-${field}-picker-label`);
+  const selectedOption = select.selectedOptions[0];
+  label.textContent = selectedOption?.textContent || `-- Chọn ${field === 'brand' ? 'hãng' : 'model'} --`;
+}
+
+function setupPostSearchableSelect(field) {
+  const picker = document.getElementById(`post-${field}-picker`);
+  const dropdown = picker.closest('.dropdown');
+  const search = document.getElementById(`post-${field}-search`);
+  dropdown.addEventListener('shown.bs.dropdown', () => search.focus());
+  dropdown.addEventListener('hidden.bs.dropdown', () => {
+    search.value = '';
+    filterPostSelectOptions(`post-${field}-search`, `post-${field}`, `post-${field}-search-empty`);
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      bootstrap.Dropdown.getOrCreateInstance(picker).hide();
+      picker.focus();
+    }
+  });
 }
 
 function toggleOtherProductField(field) {
@@ -217,7 +371,10 @@ function toggleOtherProductField(field) {
   const isOther = select.value === 'Khác';
   input.hidden = !isOther;
   input.required = isOther;
-  if (!isOther) input.value = '';
+  if (!isOther) {
+    input.value = '';
+    setPostFieldError(input, '');
+  }
 }
 
 function toggleOtherConditionField() {
@@ -228,7 +385,7 @@ function toggleOtherConditionField() {
   input.required = isOther;
   if (!isOther) {
     input.value = '';
-    input.classList.remove('is-invalid');
+    setPostFieldError(input, '');
   }
 }
 
@@ -242,60 +399,139 @@ function updatePostStepIndicators() {
   });
 }
 
-function validatePostStep(step) {
-  const requiredByStep = {
-    1: ['post-category'],
-    2: ['post-title', 'post-condition', 'post-price', 'post-description', 'post-location']
-  };
-  const fields = requiredByStep[step] || [];
-  let valid = true;
-  for (const id of fields) {
-    const field = document.getElementById(id);
-    if (!field.checkValidity()) {
-      field.classList.add('is-invalid');
-      field.reportValidity();
-      valid = false;
-      break;
-    }
-    field.classList.remove('is-invalid');
+function setPostFieldError(field, message) {
+  field.setCustomValidity(message);
+  field.classList.toggle('is-invalid', Boolean(message));
+  field.setAttribute('aria-invalid', String(Boolean(message)));
+  let feedback = document.getElementById(`${field.id}-error`);
+  if (!feedback && message) {
+    feedback = document.createElement('div');
+    feedback.id = `${field.id}-error`;
+    feedback.className = 'invalid-feedback d-block';
+    feedback.setAttribute('aria-live', 'polite');
+    (field.closest('.input-group') || field).insertAdjacentElement('afterend', feedback);
+    const descriptions = new Set((field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+    descriptions.add(feedback.id);
+    field.setAttribute('aria-describedby', [...descriptions].join(' '));
   }
-  if (step === 1 && document.getElementById('post-category').value === 'other') {
-    const input = document.getElementById('post-category-other');
-    if (!input.value.trim()) {
-      input.classList.add('is-invalid');
-      input.reportValidity();
-      valid = false;
-    } else {
-      input.classList.remove('is-invalid');
-    }
+  if (feedback) {
+    feedback.textContent = message;
+    feedback.hidden = !message;
   }
-  if (step === 2) {
-    const conditionInput = document.getElementById('post-condition-other');
-    if (document.getElementById('post-condition').value === 'other' && !conditionInput.value.trim()) {
-      conditionInput.classList.add('is-invalid');
-      conditionInput.reportValidity();
-      valid = false;
-    } else {
-      conditionInput.classList.remove('is-invalid');
-    }
-    for (const field of ['brand', 'model']) {
-      const select = document.getElementById(`post-${field}`);
-      const input = document.getElementById(`post-${field}-other`);
-      if (select.value === 'Khác' && !input.value.trim()) {
-        input.classList.add('is-invalid');
-        input.reportValidity();
-        valid = false;
-        break;
+}
+
+function validatePostField(field) {
+  field.setCustomValidity('');
+  let message = '';
+  // Bỏ qua ô "Khác" đang ẩn, nhưng vẫn kiểm tra được các bước chưa hiển thị.
+  if (!field.closest('[hidden]:not(.post-step)')) {
+    const value = field.value.trim();
+    // Đếm ký tự Unicode như bộ kiểm tra phía API, kể cả emoji có ký tự trình bày.
+    const length = [...value.replace(/([^\uFE0F\uFE0E])[\uFE0F\uFE0E]/g, '$1')].length;
+    const tooShort = field.minLength > 0 && length < field.minLength;
+    const tooLong = field.maxLength >= 0 && length > field.maxLength;
+    if ((field.required && !value) || (value && (tooShort || tooLong)) || !field.checkValidity()) {
+      message = postFieldValidationMessages[field.id] || field.validationMessage;
+      if (field.id === 'post-price' && field.validity.stepMismatch && !field.validity.rangeUnderflow) {
+        message = 'Giá bán phải là bội số của 1.000 VNĐ.';
       }
-      input.classList.remove('is-invalid');
     }
   }
-  const remainingExistingImages = document.querySelectorAll('#existing-images-container img').length;
-  if (step === 3 && remainingExistingImages + selectedFiles.length === 0) {
-    document.getElementById('post-image-error').hidden = false;
-    valid = false;
+  setPostFieldError(field, message);
+  return !message;
+}
+
+function handlePostFieldChange(event) {
+  const field = event.target;
+  const otherField = document.getElementById(`${field.id}-other`);
+  for (const input of [field, otherField]) {
+    if (input?.classList.contains('is-invalid')) validatePostField(input);
   }
-  return valid;
+  savePostDraft();
+}
+
+function focusPostError(field) {
+  showPostStep(Number(field.closest('.post-step').dataset.step));
+  savePostDraft();
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function setPostImageError(message) {
+  const feedback = document.getElementById('post-image-error');
+  feedback.textContent = message;
+  feedback.hidden = !message;
+}
+
+function getPostImageFileError(file) {
+  const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
+  const mimeByExtension = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif'
+  };
+  const expectedMime = mimeByExtension[extension];
+  const acceptedMimeAliases = {
+    jpg: ['image/jpg', 'image/pjpeg'], jpeg: ['image/jpg', 'image/pjpeg'],
+    png: ['image/x-png']
+  };
+  const fileMime = file.type.toLowerCase();
+  if (!expectedMime || (fileMime && fileMime !== expectedMime && !acceptedMimeAliases[extension]?.includes(fileMime))) {
+    return `Ảnh "${file.name}" phải có định dạng JPG, JPEG, PNG, WEBP hoặc GIF.`;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    return `Ảnh "${file.name}" vượt quá dung lượng tối đa 5 MB.`;
+  }
+  return '';
+}
+
+function normalizePostImageFile(file) {
+  const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
+  const mimeByExtension = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif'
+  };
+  const normalizedMime = mimeByExtension[extension];
+  if (!normalizedMime || file.type === normalizedMime) return file;
+  return new File([file], file.name, { type: normalizedMime, lastModified: file.lastModified });
+}
+
+function validatePostImages() {
+  const count = document.querySelectorAll('#existing-images-container img').length + selectedFiles.length;
+  const message = count === 0 ? postImageSelectionError || 'Vui lòng chọn ít nhất một hình ảnh.'
+    : count > 5 ? 'Bạn chỉ được tải lên tối đa 5 hình ảnh!'
+      : selectedFiles.map(getPostImageFileError).find(Boolean) || '';
+  setPostImageError(message);
+  return !message;
+}
+
+function validatePostStep(step) {
+  const section = document.querySelector(`.post-step[data-step="${step}"]`);
+  let firstInvalidField = null;
+  section.querySelectorAll('input:not([type="file"]):not([type="search"]), select, textarea').forEach((field) => {
+    if (!validatePostField(field) && !firstInvalidField) firstInvalidField = field;
+  });
+  if (step === 3 && !validatePostImages()) {
+    firstInvalidField = document.getElementById('post-image-error');
+  }
+  if (firstInvalidField) focusPostError(firstInvalidField);
+  return !firstInvalidField;
+}
+
+function showPostServerErrors(errors) {
+  if (!Array.isArray(errors)) return;
+  const fields = {
+    title: 'post-title', category_id: 'post-category', category_name: 'post-category-other',
+    brand: document.getElementById('post-brand').value === 'Khác' ? 'post-brand-other' : 'post-brand',
+    model: document.getElementById('post-model').value === 'Khác' ? 'post-model-other' : 'post-model',
+    condition: 'post-condition', condition_detail: 'post-condition-other', price: 'post-price',
+    description: 'post-description', location: 'post-location', phone_contact: 'post-phone'
+  };
+  let firstInvalidField = null;
+  errors.forEach((error) => {
+    const field = document.getElementById(fields[error.field]);
+    if (!field || typeof error.msg !== 'string') return;
+    setPostFieldError(field, error.msg);
+    if (!firstInvalidField) firstInvalidField = field;
+  });
+  if (firstInvalidField) focusPostError(firstInvalidField);
 }
 
 function updatePostPreview() {
@@ -345,7 +581,11 @@ function getProductFieldValue(field) {
 }
 
 function goToPostStep(step) {
-  if (step > currentPostStep && !validatePostStep(currentPostStep)) return;
+  if (step > currentPostStep) {
+    for (let previousStep = 1; previousStep < step; previousStep++) {
+      if (!validatePostStep(previousStep)) return;
+    }
+  }
   showPostStep(step);
   savePostDraft();
   document.getElementById('form-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -393,11 +633,12 @@ async function loadProductForEdit(id) {
 
     const p = json.data.product;
     document.getElementById('post-title').value = p.title;
-    if (p.brand) setProductFieldValue('brand', p.brand);
-    if (p.model) setProductFieldValue('model', p.model);
     document.getElementById('post-category').value = p.category_id;
     updateOtherCategoryField();
     updateBrandModelOptions();
+    if (p.brand) setProductFieldValue('brand', p.brand);
+    updateModelOptions();
+    if (p.model) setProductFieldValue('model', p.model);
     document.getElementById('post-condition').value = p.condition;
     document.getElementById('post-condition-other').value = p.condition_detail || '';
     toggleOtherConditionField();
@@ -423,35 +664,42 @@ async function loadProductForEdit(id) {
 
 function setProductFieldValue(field, value) {
   const select = document.getElementById(`post-${field}`);
-  if ([...select.options].some((option) => option.value === value)) {
-    select.value = value;
-  } else {
-    select.value = 'Khác';
-    toggleOtherProductField(field);
-    document.getElementById(`post-${field}-other`).value = value;
-  }
+  const isOption = [...select.options].some((option) => option.value === value);
+  select.value = isOption ? value : 'Khác';
+  toggleOtherProductField(field);
+  if (!isOption) document.getElementById(`post-${field}-other`).value = value;
+  syncPostSearchableSelect(field);
 }
 
 function markRemoveExistingImage(imgId) {
   removedImageIds.push(imgId);
   const elem = document.getElementById(`exist-img-${imgId}`);
   if (elem) elem.remove();
+  validatePostImages();
   savePostDraft();
 }
 
 function handleImageSelection(input) {
   if (!input.files || input.files.length === 0) return;
 
+  let selectionError = '';
   for (let i = 0; i < input.files.length; i++) {
     const file = input.files[i];
     const existingCount = document.querySelectorAll('#existing-images-container img').length;
     if (existingCount + selectedFiles.length >= 5) {
-      PatuhiApp.showToast('Bạn chỉ được tải lên tối đa 5 hình ảnh!', 'warning');
+      selectionError = 'Bạn chỉ được tải lên tối đa 5 hình ảnh!';
       break;
     }
-    selectedFiles.push(file);
-    document.getElementById('post-image-error').hidden = true;
+    const error = getPostImageFileError(file);
+    if (error) {
+      if (!selectionError) selectionError = error;
+      continue;
+    }
+    selectedFiles.push(normalizePostImageFile(file));
   }
+  postImageSelectionError = selectedFiles.length === 0 ? selectionError : '';
+  setPostImageError(selectionError);
+  if (selectionError) PatuhiApp.showToast(selectionError, 'warning');
   renderSelectedImages();
   savePostDraftImages();
   input.value = ''; // reset file input
@@ -481,6 +729,7 @@ function renderSelectedImages() {
 function removeSelectedFile(index) {
   selectedFiles.splice(index, 1);
   renderSelectedImages();
+  validatePostImages();
   savePostDraftImages();
 }
 
@@ -491,10 +740,7 @@ async function handleProductSubmit(event) {
     return;
   }
   for (const step of [1, 2, 3]) {
-    if (!validatePostStep(step)) {
-      goToPostStep(step);
-      return;
-    }
+    if (!validatePostStep(step)) return;
   }
 
   const title = document.getElementById('post-title').value.trim();
@@ -564,7 +810,8 @@ async function handleProductSubmit(event) {
     } else {
       btnSubmit.disabled = false;
       btnSubmit.innerText = editProductId ? 'Lưu thay đổi' : 'Đăng tin ngay';
-      PatuhiApp.showToast(json.message || 'Lỗi khi lưu tin.', 'danger');
+      showPostServerErrors(json.errors);
+      PatuhiApp.showToast(json.errors?.[0]?.msg || json.message || 'Lỗi khi lưu tin.', 'danger');
     }
   } catch (err) {
     btnSubmit.disabled = false;

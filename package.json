@@ -7,7 +7,8 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node src/utils/seedData.js",
-    "test": "node test/test-api.js"
+    "test": "node test/test-api.js && node --test test/test-product-violations.js",
+    "test:moderation": "node --test test/test-product-violations.js"
   },
   "keywords": [
     "express",

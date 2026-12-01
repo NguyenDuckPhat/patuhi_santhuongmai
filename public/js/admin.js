@@ -1,782 +1,724 @@
-// Logic xử lý toàn diện cho Bảng Điều Khiển Admin (Patuhi Dashboard)
-let commentSearchTimer = null;
-let adminCommentsCache = [];
+// Không gian quản trị Patuhi: điều hướng, thống kê và các thao tác quản lý.
+const adminViews = {
+  overview: { title: 'Tổng quan', description: 'Một góc nhìn rõ ràng về hoạt động trên sàn của bạn.' },
+  pending: { title: 'Quản lý tin đăng', description: 'Chăm chút nội dung để mỗi tin đăng đều có giá trị.', endpoint: 'products', container: 'admin-products-container', fields: { q: 'admin-search-product', status: 'pending-status-filter', limit: 'pending-limit' } },
+  products: { title: 'Quản lý sản phẩm', description: 'Theo dõi và quản lý tất cả sản phẩm đã được đăng trên sàn.', endpoint: 'products', container: 'admin-all-products-container', fields: { q: 'admin-search-all-product', status: 'all-products-status-filter', limit: 'all-products-limit' } },
+  users: { title: 'Quản lý người dùng', description: 'Kết nối và quản lý cộng đồng Patuhi ở một nơi.', endpoint: 'users', container: 'admin-users-container', fields: { q: 'admin-search-user', role: 'admin-filter-role', status: 'admin-filter-status', limit: 'users-limit' } },
+  categories: { title: 'Quản lý danh mục', description: 'Tổ chức sản phẩm gọn gàng, giúp mua bán dễ dàng hơn.', fields: { q: 'admin-search-category' } },
+  reports: { title: 'Báo cáo vi phạm', description: 'Lắng nghe phản ánh, bảo vệ trải nghiệm của cộng đồng.', endpoint: 'reports', container: 'admin-reports-container', fields: { status: 'admin-filter-report-status', limit: 'reports-limit' } },
+  comments: { title: 'Quản lý bình luận', description: 'Giữ những cuộc trao đổi hữu ích và đánh giá đáng tin cậy.', endpoint: 'comments', container: 'admin-comments-container', fields: { q: 'admin-search-comment', status: 'comment-status-filter', limit: 'comments-limit' } }
+};
+const adminState = { tab: 'overview', pages: {}, requests: {}, timers: {}, cache: {}, stats: null, user: null, action: null, violationBanThreshold: null };
+const adminNumber = new Intl.NumberFormat('vi-VN');
+const adminStatusInfo = {
+  pending: ['Chờ duyệt', 'amber'], approved: ['Đã duyệt', 'green'], rejected: ['Bị từ chối', 'red'],
+  sold: ['Đã bán', 'blue'], hidden: ['Đã ẩn', ''], active: ['Hoạt động', 'green'], locked: ['Đã khóa', 'red'],
+  reviewed: ['Đã xem xét', 'blue'], resolved: ['Đã giải quyết', 'green'], dismissed: ['Đã bác bỏ', '']
+};
+const adminReasons = { fraud: 'Nghi ngờ lừa đảo', fake: 'Hàng giả, hàng nhái', offensive: 'Nội dung phản cảm', wrong_category: 'Sai danh mục', other: 'Lý do khác' };
+const adminRoleNames = { admin: 'Quản trị viên', member: 'Thành viên', guest: 'Khách' };
+const adminTones = ['tone-blue', 'tone-sage', 'tone-amber', 'tone-rose'];
 
 document.addEventListener('DOMContentLoaded', async () => {
   const user = await PatuhiApp.checkAuth();
   if (!user || user.role !== 'admin') {
-    alert('Truy cập bị từ chối! Bạn phải là Quản Trị Viên (Admin) để vào trang này.');
     window.location.href = '/login?redirect=/admin';
     return;
   }
+  adminState.user = user;
+  const name = user.full_name || user.username;
+  document.getElementById('admin-user-name').textContent = name;
+  document.getElementById('admin-user-initials').textContent = adminInitials(name);
+  document.getElementById('admin-welcome-title').textContent = `Chào mừng trở lại, ${name}!`;
+  document.getElementById('admin-today').textContent = new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
 
-  document.getElementById('admin-user-name').innerText = user.full_name || user.username;
-
-  loadDashboardStats();
-  loadAdminProducts();
+  bindAdminEvents();
+  applyAdminUrl();
+  renderOverviewPlaceholders();
+  await Promise.all([loadDashboardStats(), switchAdminTab(adminState.tab, false)]);
+  document.body.dataset.adminReady = 'true';
 });
 
-function switchAdminTab(tab) {
-  ['pending', 'users', 'categories', 'reports', 'comments'].forEach(t => {
-    document.getElementById(`admin-tab-${t}`).classList.add('d-none');
-    document.getElementById(`tab-btn-${t}`).classList.remove('active');
+function escapeAdminHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+}
+
+function adminInitials(name) {
+  return String(name || 'P').trim().split(/\s+/).slice(-2).map((part) => part[0] || '').join('').toUpperCase();
+}
+
+function adminSafeImage(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value, window.location.origin);
+    return ['http:', 'https:'].includes(url.protocol) ? escapeAdminHtml(url.href) : '';
+  } catch (error) { return ''; }
+}
+
+function adminAvatar(user, large = false) {
+  const name = user.full_name || user.username || 'Người dùng';
+  const image = adminSafeImage(user.avatar);
+  return `<span class="admin-avatar ${adminTones[Math.abs(Number(user.id) || 0) % 4]} ${large ? 'large' : ''}">${escapeAdminHtml(adminInitials(name))}${image ? `<img src="${image}" alt="" loading="lazy" data-admin-image>` : ''}</span>`;
+}
+
+function adminThumbnail(product = {}) {
+  const images = product.images || [];
+  const image = adminSafeImage((images.find((item) => item.is_primary) || images[0])?.image_url);
+  return `<span class="admin-product-thumb"><i class="bi bi-image" aria-hidden="true"></i>${image ? `<img src="${image}" alt="" loading="lazy" data-admin-image>` : ''}</span>`;
+}
+
+function adminBadge(status, report = false) {
+  const key = String(status || '').toLowerCase();
+  const [label, tone] = report && key === 'pending' ? ['Chờ xử lý', 'amber'] : adminStatusInfo[key] || ['Không xác định', ''];
+  return `<span class="admin-status ${tone}">${label}</span>`;
+}
+
+function adminDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  const full = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  return `<time class="admin-cell-date" datetime="${date.toISOString()}" title="${escapeAdminHtml(full)}">${escapeAdminHtml(PatuhiApp.formatTimeAgo(value))}</time>`;
+}
+
+function adminToast(message, type = 'success') {
+  PatuhiApp.showToast(escapeAdminHtml(message || 'Đã cập nhật thành công.'), type);
+}
+
+async function adminRequest(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers }
   });
-
-  document.getElementById(`admin-tab-${tab}`).classList.remove('d-none');
-  document.getElementById(`tab-btn-${tab}`).classList.add('active');
-
-  if (tab === 'pending') loadAdminProducts();
-  else if (tab === 'users') loadAdminUsers();
-  else if (tab === 'categories') loadAdminCategories();
-  else if (tab === 'reports') loadAdminReports();
-  else if (tab === 'comments') loadAdminComments();
+  const json = await response.json();
+  if (!response.ok || json.success === false) throw new Error(json.message || 'Không thể tải dữ liệu. Vui lòng thử lại.');
+  return json;
 }
 
-// 1. Tải Thống Kê Tổng Quan (Requirements 32, 33, 34)
+function adminLoading(label = 'Đang tải dữ liệu...') {
+  return `<div class="admin-loading" role="status"><span class="spinner-border" aria-hidden="true"></span>${escapeAdminHtml(label)}</div>`;
+}
+
+function adminEmpty(title, description, icon = 'bi-inbox', button = '', compact = false) {
+  return `<div class="admin-empty-state ${compact ? 'compact' : ''}"><span class="admin-empty-icon"><i class="bi ${icon}" aria-hidden="true"></i></span><h3>${escapeAdminHtml(title)}</h3><p>${escapeAdminHtml(description)}</p>${button}</div>`;
+}
+
+function adminError(message, tab) {
+  return adminEmpty('Chưa thể tải dữ liệu', message, 'bi-wifi-off', `<button class="btn admin-btn-secondary" data-retry-tab="${tab}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Thử lại</button>`);
+}
+
+function bindAdminEvents() {
+  document.addEventListener('click', handleAdminClick);
+  document.addEventListener('error', (event) => {
+    if (event.target.matches?.('img[data-admin-image]')) event.target.remove();
+  }, true);
+  document.getElementById('admin-logout').addEventListener('click', () => PatuhiApp.logout());
+  document.getElementById('admin-refresh').addEventListener('click', refreshAdmin);
+  document.getElementById('admin-add-category').addEventListener('click', () => openCategoryModal());
+  document.getElementById('category-form').addEventListener('submit', handleSaveCategory);
+  document.getElementById('admin-action-form').addEventListener('submit', submitAdminAction);
+  document.getElementById('cat-name').addEventListener('input', () => {
+    document.getElementById('cat-name').setCustomValidity('');
+    updateCategoryPreview();
+  });
+  document.getElementById('cat-icon').addEventListener('change', updateCategoryPreview);
+  document.getElementById('admin-action-note').addEventListener('input', (event) => event.target.setCustomValidity(''));
+  document.getElementById('admin-action-product-status').addEventListener('change', updateAdminProductStatusNote);
+  document.getElementById('userProfileModal').addEventListener('hide.bs.modal', () => adminState.requests.profile?.abort());
+  for (const modalId of ['categoryModal', 'adminActionModal']) {
+    document.getElementById(modalId).addEventListener('hide.bs.modal', (event) => {
+      if (event.target.querySelector('form').dataset.busy === 'true') event.preventDefault();
+    });
+  }
+  Object.entries(adminViews).forEach(([tab, view]) => {
+    Object.entries(view.fields || {}).forEach(([key, id]) => {
+      document.getElementById(id).addEventListener(key === 'q' ? 'input' : 'change', () => {
+        clearTimeout(adminState.timers[tab]);
+        adminState.requests[tab]?.abort();
+        adminState.pages[tab] = 1;
+        syncAdminUrl(true);
+        if (tab === 'categories') return renderAdminCategories();
+        if (key === 'q') adminState.timers[tab] = setTimeout(() => loadAdminList(tab), 300);
+        else loadAdminList(tab);
+      });
+    });
+  });
+  window.addEventListener('popstate', () => {
+    applyAdminUrl();
+    switchAdminTab(adminState.tab, false);
+  });
+}
+
+function applyAdminUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab');
+  adminState.tab = Object.hasOwn(adminViews, tab) ? tab : 'overview';
+  adminState.pages[adminState.tab] = Math.max(1, parseInt(params.get('page'), 10) || 1);
+  Object.entries(adminViews[adminState.tab].fields || {}).forEach(([key, id]) => {
+    const field = document.getElementById(id);
+    const value = params.get(key);
+    if (field.tagName === 'SELECT') {
+      field.value = [...field.options].some((option) => option.value === value) ? value : field.options[0].value;
+    } else field.value = value || '';
+  });
+}
+
+function syncAdminUrl(replace = false) {
+  const url = new URL(window.location.href);
+  ['tab', 'q', 'status', 'role', 'page', 'limit'].forEach((key) => url.searchParams.delete(key));
+  if (adminState.tab !== 'overview') {
+    url.searchParams.set('tab', adminState.tab);
+    Object.entries(adminViews[adminState.tab].fields).forEach(([key, id]) => {
+      const value = document.getElementById(id).value.trim();
+      if (value && !(key === 'limit' && value === '10')) url.searchParams.set(key, value);
+    });
+    if (adminState.pages[adminState.tab] > 1) url.searchParams.set('page', adminState.pages[adminState.tab]);
+  }
+  if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState']({}, '', url);
+}
+
+function switchAdminTab(tab, updateUrl = true) {
+  if (!Object.hasOwn(adminViews, tab)) return;
+  adminState.tab = tab;
+  Object.keys(adminViews).forEach((key) => {
+    document.getElementById(`admin-tab-${key}`).classList.toggle('d-none', key !== tab);
+    const button = document.getElementById(`tab-btn-${key}`);
+    button.classList.toggle('active', key === tab);
+    if (key === tab) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  const view = adminViews[tab];
+  document.getElementById('admin-page-title').textContent = view.title;
+  document.getElementById('admin-page-description').textContent = view.description;
+  document.getElementById('admin-breadcrumb-current').textContent = tab === 'pending' ? 'Tin đăng' : view.title;
+  document.title = `${view.title} — Patuhi Admin`;
+  bootstrap.Offcanvas.getInstance(document.getElementById('adminSidebar'))?.hide();
+  if (updateUrl) {
+    syncAdminUrl();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  return loadActiveAdminView();
+}
+
+function loadActiveAdminView() {
+  if (adminState.tab === 'overview') return loadOverviewProducts();
+  if (adminState.tab === 'categories') return loadAdminCategories();
+  return loadAdminList(adminState.tab);
+}
+
+async function refreshAdmin() {
+  const button = document.getElementById('admin-refresh');
+  button.disabled = true;
+  button.querySelector('i').classList.add('admin-spin');
+  try { await Promise.all([loadDashboardStats(), loadActiveAdminView()]); }
+  finally { button.disabled = false; button.querySelector('i').classList.remove('admin-spin'); }
+}
+
+function renderOverviewPlaceholders() {
+  ['overview-products-container', 'admin-priority-list', 'admin-category-chart', 'admin-status-chart'].forEach((id) => {
+    document.getElementById(id).innerHTML = adminLoading();
+  });
+}
+
 async function loadDashboardStats() {
+  adminState.requests.stats?.abort();
+  const controller = new AbortController();
+  adminState.requests.stats = controller;
   try {
-    const res = await fetch('/api/admin/dashboard/stats', {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (!res.ok) return;
-
-    const { users, products, reports, comments } = json.data;
-
-    document.getElementById('stat-total-users').innerText = users.total;
-    document.getElementById('stat-active-users').innerText = `${users.active} Hoạt động`;
-    document.getElementById('stat-locked-users').innerText = `${users.locked} Khóa`;
-
-    document.getElementById('stat-total-products').innerText = products.total;
-    document.getElementById('stat-approved-products').innerText = `${products.approved} Đã duyệt`;
-    document.getElementById('stat-sold-products').innerText = `${products.sold} Đã bán`;
-
-    document.getElementById('stat-pending-products').innerText = products.pending;
-    document.getElementById('badge-pending-count').innerText = products.pending;
-
-    document.getElementById('stat-total-reports').innerText = reports.total;
-    document.getElementById('stat-pending-reports').innerText = `${reports.pending} Chờ xử lý`;
-    document.getElementById('badge-pending-comments').innerText = comments?.pending ?? 0;
-  } catch (err) {
-    console.error('Lỗi tải thống kê:', err);
+    const json = await adminRequest('/api/admin/dashboard/stats', { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    adminState.stats = json.data;
+    const { users, products, reports, comments = {} } = json.data;
+    const values = {
+      'stat-total-users': adminNumber.format(users.total), 'stat-active-users': `${adminNumber.format(users.active)} hoạt động`, 'stat-locked-users': `${adminNumber.format(users.locked)} bị khóa`,
+      'stat-total-products': adminNumber.format(products.total), 'stat-approved-products': `${adminNumber.format(products.approved)} đã duyệt`, 'stat-sold-products': `${adminNumber.format(products.sold)} đã bán`,
+      'stat-pending-products': adminNumber.format(products.pending), 'badge-pending-count': adminNumber.format(products.pending),
+      'stat-total-reports': adminNumber.format(reports.total), 'stat-pending-reports': `${adminNumber.format(reports.pending)} báo cáo chờ xử lý`,
+      'badge-pending-reports': adminNumber.format(reports.pending), 'badge-pending-comments': adminNumber.format(comments.pending || 0)
+    };
+    Object.entries(values).forEach(([id, value]) => { document.getElementById(id).textContent = value; });
+    document.getElementById('dashboard-feedback').classList.add('d-none');
+    document.getElementById('admin-last-updated').textContent = `Cập nhật lúc ${new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit' }).format(new Date())}`;
+    renderAdminCharts();
+    if (adminState.tab === 'categories' && adminState.cache.categories) renderAdminCategories();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    const feedback = document.getElementById('dashboard-feedback');
+    feedback.innerHTML = `<i class="bi bi-exclamation-circle" aria-hidden="true"></i><span>${escapeAdminHtml(error.message)}</span><button class="admin-text-button" data-retry-tab="stats">Thử lại</button>`;
+    feedback.classList.remove('d-none');
+    document.getElementById('admin-last-updated').textContent = 'Chưa cập nhật được thống kê';
+    if (!adminState.stats) {
+      ['admin-priority-list', 'admin-category-chart', 'admin-status-chart'].forEach((id) => {
+        document.getElementById(id).innerHTML = adminEmpty('Chưa có dữ liệu thống kê', 'Bấm “Thử lại” để kết nối lại dữ liệu.', 'bi-bar-chart', '', true);
+      });
+    }
   }
 }
 
-// 2. Duyệt Tin Đăng (Requirement 27)
-async function loadAdminProducts() {
-  const container = document.getElementById('admin-products-container');
-  const status = document.getElementById('pending-status-filter').value;
+function renderAdminCharts() {
+  const { products, reports, comments = {} } = adminState.stats;
+  const tasks = [
+    { tab: 'pending', status: 'pending', label: 'Tin đăng chờ duyệt', description: 'Kiểm tra và đưa tin lên sàn', icon: 'bi-bag-check', count: products.pending, tone: 'tone-amber' },
+    { tab: 'reports', status: 'pending', label: 'Báo cáo vi phạm', description: 'Xem xét phản ánh từ cộng đồng', icon: 'bi-flag', count: reports.pending, tone: 'tone-rose' },
+    { tab: 'comments', status: 'PENDING', label: 'Bình luận chờ duyệt', description: 'Giữ cuộc trò chuyện hữu ích', icon: 'bi-chat-square-text', count: comments.pending || 0, tone: 'tone-blue' }
+  ];
+  document.getElementById('admin-priority-list').innerHTML = tasks.map((task) => `<button class="admin-priority-item" data-admin-tab="${task.tab}" data-status="${task.status}"><span class="admin-stat-icon ${task.tone}"><i class="bi ${task.icon}" aria-hidden="true"></i></span><span><strong>${task.label}</strong><small>${task.description}</small></span><b>${adminNumber.format(task.count)}</b><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`).join('');
 
-  container.innerHTML = '<div class="text-center py-4 text-muted">Đang tải tin đăng...</div>';
+  const categories = [...(products.byCategory || [])].sort((a, b) => b.count - a.count).slice(0, 5);
+  const max = Math.max(1, ...categories.map((category) => Number(category.count)));
+  document.getElementById('admin-category-chart').innerHTML = categories.length
+    ? categories.map((category) => `<div class="admin-chart-row"><div class="admin-chart-label"><span>${escapeAdminHtml(category.name)}</span><strong>${adminNumber.format(category.count)} tin</strong></div><div class="admin-chart-track" role="meter" aria-label="${escapeAdminHtml(category.name)}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Number(category.count) || 0}"><span style="width:${Math.max(0, Number(category.count) / max * 100)}%"></span></div></div>`).join('')
+    : adminEmpty('Chưa có danh mục', 'Thêm danh mục để bắt đầu tổ chức sản phẩm.', 'bi-collection', '<button class="admin-text-button" data-admin-tab="categories">Quản lý danh mục <i class="bi bi-arrow-right"></i></button>', true);
 
+  const hidden = Math.max(0, products.total - products.approved - products.pending - products.sold - products.rejected);
+  const segments = [
+    { status: 'approved', label: 'Đã duyệt', count: products.approved, color: '#93b4a2' },
+    { status: 'pending', label: 'Chờ duyệt', count: products.pending, color: '#e8b76c' },
+    { status: 'sold', label: 'Đã bán', count: products.sold, color: '#9eafd0' },
+    { status: 'rejected', label: 'Từ chối', count: products.rejected, color: '#d7a2ab' },
+    { status: 'hidden', label: 'Đã ẩn', count: hidden, color: '#d4d9e3' }
+  ];
+  let position = 0;
+  const gradient = segments.map((segment) => {
+    const start = position;
+    position += Number(segment.count) / Math.max(1, Number(products.total)) * 100;
+    return `${segment.color} ${start}% ${position}%`;
+  }).join(',');
+  document.getElementById('admin-status-chart').innerHTML = `<div class="admin-donut" role="img" aria-label="Tổng cộng ${Number(products.total)} tin đăng. Chi tiết theo trạng thái ở bên cạnh." style="background:${products.total ? `conic-gradient(${gradient})` : '#f0f2f6'}"><div class="admin-donut-label"><strong>${adminNumber.format(products.total)}</strong><span>Tổng tin đăng</span></div></div><div class="admin-chart-legend">${segments.map((segment) => `<button class="admin-legend-item" data-admin-tab="pending" data-status="${segment.status}"><span style="background:${segment.color}"></span><span>${segment.label}</span><strong>${adminNumber.format(segment.count)}</strong></button>`).join('')}</div>`;
+}
+
+async function loadOverviewProducts() {
+  const container = document.getElementById('overview-products-container');
+  adminState.requests.overview?.abort();
+  const controller = new AbortController();
+  adminState.requests.overview = controller;
+  container.innerHTML = adminLoading('Đang tải tin đăng mới...');
   try {
-    const res = await fetch(`/api/admin/products?status=${status}&limit=20`, {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      container.innerHTML = `<div class="alert alert-danger">${json.message}</div>`;
-      return;
-    }
-
-    const { products, total } = json.data;
-    if (!products || products.length === 0) {
-      container.innerHTML = '<div class="text-center py-4 text-muted">Không có tin đăng nào phù hợp!</div>';
-      return;
-    }
-
-    container.innerHTML = `
-      <div class="table-responsive">
-        <table class="table table-hover align-middle">
-          <thead class="table-light">
-            <tr>
-              <th>Hình ảnh & Tiêu đề</th>
-              <th>Người đăng</th>
-              <th>Giá</th>
-              <th>Trạng thái</th>
-              <th>Ngày đăng</th>
-              <th class="text-end">Thao tác duyệt</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${products.map(p => {
-              const img = p.images && p.images[0] ? p.images[0].image_url : 'https://placehold.co/60x60';
-              const seller = p.seller || {};
-
-              return `
-                <tr>
-                  <td>
-                    <div class="d-flex align-items-center gap-2">
-                      <img src="${img}" width="50" height="50" class="rounded" style="object-fit:cover;">
-                      <div>
-                        <a href="/product/${p.id}" target="_blank" class="fw-bold text-dark text-decoration-none d-block text-truncate" style="max-width: 250px;">
-                          ${p.title}
-                        </a>
-                        <span class="text-muted small">${p.category ? p.category.name : ''}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="small fw-semibold">${seller.full_name || 'N/A'}</div>
-                    <div class="text-muted small">@${seller.username}</div>
-                  </td>
-                  <td class="fw-bold text-danger text-nowrap">${PatuhiApp.formatPrice(p.price)}</td>
-                  <td>
-                    <span class="badge ${p.status === 'approved' ? 'bg-success' : (p.status === 'pending' ? 'bg-warning text-dark' : 'bg-danger')}">
-                      ${p.status.toUpperCase()}
-                    </span>
-                  </td>
-                  <td class="text-muted small">${PatuhiApp.formatTimeAgo(p.created_at || p.createdAt)}</td>
-                  <td class="text-end text-nowrap">
-                    ${p.status !== 'approved' ? `
-                      <button class="btn btn-sm btn-success rounded-pill px-3 me-1" onclick="reviewListing(${p.id}, 'approve')">
-                        <i class="bi bi-check-lg me-1"></i> Duyệt
-                      </button>
-                    ` : ''}
-                    ${p.status !== 'rejected' ? `
-                      <button class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="openRejectModal(${p.id})">
-                        <i class="bi bi-x-lg me-1"></i> Từ chối
-                      </button>
-                    ` : ''}
-                  </td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (err) {
-    container.innerHTML = '<div class="alert alert-danger">Lỗi kết nối duyệt tin.</div>';
+    const json = await adminRequest('/api/admin/products?status=pending&limit=4&page=1', { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    const products = json.data.products || [];
+    adminState.cache.overview = products;
+    container.innerHTML = products.length ? `<div class="admin-recent-list">${products.map((product) => `<div class="admin-recent-item">${adminThumbnail(product)}<div class="admin-recent-info"><a href="/product/${Number(product.id)}" target="_blank" rel="noopener">${escapeAdminHtml(product.title)}</a><small>${escapeAdminHtml(product.category?.name || 'Chưa phân loại')} · ${escapeAdminHtml(product.seller?.full_name || product.seller?.username || 'Người bán')}</small></div><span class="admin-recent-price">${escapeAdminHtml(PatuhiApp.formatPrice(product.price))}</span><div class="admin-recent-action"><button class="admin-icon-button" data-action="approve-product" data-id="${Number(product.id)}" title="Duyệt tin đăng" aria-label="Duyệt tin ${escapeAdminHtml(product.title)}"><i class="bi bi-check-lg" aria-hidden="true"></i></button><button class="admin-icon-button reject" data-action="reject-product" data-id="${Number(product.id)}" title="Từ chối tin đăng" aria-label="Từ chối tin ${escapeAdminHtml(product.title)}"><i class="bi bi-x" aria-hidden="true"></i></button></div></div>`).join('')}</div>`
+      : adminEmpty('Bạn đã xử lý hết tin chờ duyệt', 'Các tin đăng mới cần kiểm duyệt sẽ xuất hiện ở đây.', 'bi-check2-circle', '', true);
+  } catch (error) {
+    if (error.name !== 'AbortError') container.innerHTML = adminError(error.message, 'overview');
   }
 }
 
-async function reviewListing(id, action, rejection_reason = '') {
+function getAdminListParams(tab) {
+  const params = new URLSearchParams({ page: adminState.pages[tab] || 1 });
+  Object.entries(adminViews[tab].fields).forEach(([key, id]) => {
+    const value = document.getElementById(id).value.trim();
+    if (value) params.set(key, value);
+  });
+  return params;
+}
+
+async function loadAdminList(tab) {
+  const view = adminViews[tab];
+  const container = document.getElementById(view.container);
+  clearTimeout(adminState.timers[tab]);
+  adminState.requests[tab]?.abort();
+  const controller = new AbortController();
+  adminState.requests[tab] = controller;
+  container.setAttribute('aria-busy', 'true');
+  container.innerHTML = adminLoading();
   try {
-    const res = await fetch(`/api/admin/products/${id}/review`, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ action, rejection_reason })
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminProducts();
-      loadDashboardStats();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
+    const params = getAdminListParams(tab);
+    const json = await adminRequest(`/api/admin/${view.endpoint}?${params}`, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    const data = json.data;
+    if (data.violationBanThreshold) adminState.violationBanThreshold = data.violationBanThreshold;
+    const items = data[view.endpoint] || [];
+    const lastPage = Math.max(1, Number(data.totalPages) || 1);
+    if ((adminState.pages[tab] || 1) > lastPage) {
+      adminState.pages[tab] = lastPage;
+      if (adminState.tab === tab) syncAdminUrl(true);
+      return loadAdminList(tab);
     }
-  } catch (err) {
-    PatuhiApp.showToast('Lỗi máy chủ khi duyệt tin.', 'danger');
+    adminState.pages[tab] = Number(data.page) || 1;
+    adminState.cache[tab] = items;
+    document.getElementById(`${tab}-result-count`).textContent = adminNumber.format(data.total || 0);
+    const renderers = { pending: renderAdminProducts, products: renderManagedProducts, users: renderAdminUsers, reports: renderAdminReports, comments: renderAdminComments };
+    container.innerHTML = items.length ? renderers[tab](items) + renderAdminPagination(tab, data, items.length)
+      : adminEmpty('Không có kết quả phù hợp', 'Thử đổi bộ lọc hoặc từ khóa để xem các nội dung khác.', 'bi-search', `<button class="btn admin-btn-secondary" data-reset-tab="${tab}"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại bộ lọc</button>`);
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      container.innerHTML = adminError(error.message, tab);
+      document.getElementById(`${tab}-result-count`).textContent = '—';
+    }
+  } finally {
+    if (adminState.requests[tab] === controller) container.setAttribute('aria-busy', 'false');
   }
 }
 
-function openRejectModal(id) {
-  document.getElementById('reject-prod-id').value = id;
-  document.getElementById('reject-reason').value = '';
-  new bootstrap.Modal(document.getElementById('rejectProductModal')).show();
+function adminTable(headers, rows, className = '') {
+  const labelledRows = rows.map((row) => {
+    let column = 0;
+    return row.replace(/<td(?=[\s>])/g, () => `<td data-label="${escapeAdminHtml(headers[column++])}"`);
+  });
+  return `<div class="admin-table-wrap" tabindex="0" role="region" aria-label="Bảng dữ liệu"><table class="admin-table ${className}"><thead><tr>${headers.map((header) => `<th scope="col">${header}</th>`).join('')}</tr></thead><tbody>${labelledRows.join('')}</tbody></table></div>`;
 }
 
-function confirmRejectProduct() {
-  const id = document.getElementById('reject-prod-id').value;
-  const reason = document.getElementById('reject-reason').value.trim();
-  if (!reason) {
-    alert('Vui lòng nhập lý do từ chối!');
-    return;
-  }
-  reviewListing(id, 'reject', reason);
-  bootstrap.Modal.getInstance(document.getElementById('rejectProductModal')).hide();
+function renderAdminProducts(products) {
+  return adminTable(['Tin đăng', 'Người bán', 'Giá bán', 'Trạng thái', 'Ngày đăng', 'Thao tác'], products.map((product) => {
+    const id = Number(product.id);
+    return `<tr><td><div class="admin-cell-product">${adminThumbnail(product)}<div class="admin-cell-copy"><a class="admin-cell-title" href="/product/${id}" target="_blank" rel="noopener" title="${escapeAdminHtml(product.title)}">${escapeAdminHtml(product.title)}</a><span class="admin-cell-subtitle">#${id} · ${escapeAdminHtml(product.category?.name || 'Chưa phân loại')}</span></div></div></td><td><span class="admin-cell-title">${escapeAdminHtml(product.seller?.full_name || 'Người bán')}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(product.seller?.username || '—')}</span></td><td><span class="admin-cell-price">${escapeAdminHtml(PatuhiApp.formatPrice(product.price))}</span></td><td>${adminBadge(product.status)}</td><td>${adminDate(product.created_at || product.createdAt)}</td><td><div class="admin-row-actions"><a class="admin-icon-button" href="/product/${id}" target="_blank" rel="noopener" title="Xem tin đăng" aria-label="Xem tin đăng"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>${['pending', 'rejected'].includes(product.status) ? `<button class="btn admin-btn-success" data-action="approve-product" data-id="${id}"><i class="bi bi-check-lg" aria-hidden="true"></i>Duyệt</button>` : ''}${['pending', 'approved'].includes(product.status) ? `<button class="btn admin-btn-reject" data-action="reject-product" data-id="${id}"><i class="bi bi-x" aria-hidden="true"></i>Từ chối</button>` : ''}</div></td></tr>`;
+  }));
 }
 
-// 3. Quản Lý Người Dùng & Khóa/Mở Khóa (Requirements 28, 29)
-async function loadAdminUsers() {
-  const container = document.getElementById('admin-users-container');
-  const q = document.getElementById('admin-search-user').value.trim();
-  const role = document.getElementById('admin-filter-role').value;
-  const status = document.getElementById('admin-filter-status').value;
+function renderAdminUsers(users) {
+  return adminTable(['Người dùng', 'Liên hệ', 'Vai trò', 'Trạng thái', 'Tham gia', 'Thao tác'], users.map((user) => {
+    const id = Number(user.id);
+    const ownAccount = id === Number(adminState.user.id);
+    return `<tr data-user-id="${id}"><td><button type="button" class="admin-cell-user admin-profile-button" data-action="user-profile" data-id="${id}" aria-label="Xem hồ sơ ${escapeAdminHtml(user.full_name || user.username)}">${adminAvatar(user)}<span class="admin-cell-copy"><span class="admin-cell-title">${escapeAdminHtml(user.full_name || user.username)}${ownAccount ? '<span class="admin-self-tag">Bạn</span>' : ''}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(user.username)}</span></span></button></td><td class="admin-cell-contact"><a href="mailto:${escapeAdminHtml(user.email)}">${escapeAdminHtml(user.email)}</a><small>${escapeAdminHtml(user.phone || 'Chưa có số điện thoại')}</small></td><td><span class="admin-role ${user.role === 'admin' ? 'is-admin' : ''}">${adminRoleNames[user.role] || 'Khách'}</span></td><td>${adminBadge(user.status)}${user.role !== 'admin' ? `<span class="admin-cell-subtitle">${adminNumber.format(user.removed_violations_count || 0)} / ${adminNumber.format(adminState.violationBanThreshold)} bài vi phạm</span>` : ''}</td><td>${adminDate(user.created_at || user.createdAt)}</td><td><div class="admin-row-actions"><button type="button" class="admin-icon-button" data-action="user-profile" data-id="${id}" title="Xem hồ sơ" aria-label="Xem hồ sơ"><i class="bi bi-eye" aria-hidden="true"></i></button>${ownAccount ? '<span class="admin-cell-subtitle">Tài khoản của bạn</span>' : `<button class="btn ${user.status === 'active' ? 'admin-btn-reject' : 'admin-btn-success'}" data-action="user-status" data-id="${id}"><i class="bi ${user.status === 'active' ? 'bi-lock' : 'bi-unlock'}" aria-hidden="true"></i>${user.status === 'active' ? 'Khóa' : 'Mở khóa'}</button><button class="btn admin-btn-secondary" data-action="user-role" data-id="${id}"><i class="bi bi-person-gear" aria-hidden="true"></i>Vai trò</button>`}</div></td></tr>`;
+  }));
+}
 
+function renderManagedProducts(products) {
+  return adminTable(['Sản phẩm', 'Người đăng', 'Giá bán', 'Trạng thái', 'Ngày đăng', 'Quản lý'], products.map((product) => {
+    const id = Number(product.id);
+    const seller = product.seller || {};
+    return `<tr><td><div class="admin-cell-product">${adminThumbnail(product)}<div class="admin-cell-copy"><a class="admin-cell-title" href="/product/${id}" target="_blank" rel="noopener" title="${escapeAdminHtml(product.title)}">${escapeAdminHtml(product.title)}</a><span class="admin-cell-subtitle">#${id} · ${escapeAdminHtml(product.category?.name || 'Chưa phân loại')}</span></div></div></td><td>${seller.id ? `<button type="button" class="admin-profile-button" data-action="user-profile" data-id="${Number(seller.id)}"><span class="admin-cell-title">${escapeAdminHtml(seller.full_name || seller.username)}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(seller.username)}</span></button>` : '<span class="admin-cell-subtitle">Không có thông tin</span>'}</td><td><span class="admin-cell-price">${escapeAdminHtml(PatuhiApp.formatPrice(product.price))}</span></td><td>${adminBadge(product.status)}</td><td>${adminDate(product.created_at || product.createdAt)}</td><td><div class="admin-row-actions"><a class="btn admin-btn-secondary" href="/post?edit=${id}" target="_blank" rel="noopener" aria-label="Sửa sản phẩm ${escapeAdminHtml(product.title)}"><i class="bi bi-pencil" aria-hidden="true"></i>Sửa</a><button type="button" class="btn admin-btn-secondary" data-action="product-status" data-id="${id}"><i class="bi bi-sliders" aria-hidden="true"></i>Trạng thái</button><button type="button" class="admin-icon-button danger" data-action="delete-product" data-id="${id}" title="Xóa sản phẩm" aria-label="Xóa sản phẩm ${escapeAdminHtml(product.title)}"><i class="bi bi-trash3" aria-hidden="true"></i></button></div></td></tr>`;
+  }), 'admin-managed-products-table');
+}
+
+async function openUserProfile(id) {
+  const modal = document.getElementById('userProfileModal');
+  const container = document.getElementById('user-profile-body');
+  adminState.requests.profile?.abort();
+  const controller = new AbortController();
+  adminState.requests.profile = controller;
+  container.setAttribute('aria-busy', 'true');
+  container.innerHTML = adminLoading('Đang tải hồ sơ người dùng...');
+  bootstrap.Modal.getOrCreateInstance(modal).show();
   try {
-    const params = new URLSearchParams({ q, role, status });
-    const res = await fetch(`/api/admin/users?${params.toString()}`, {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      container.innerHTML = `<div class="alert alert-danger">${json.message}</div>`;
-      return;
-    }
-
-    const { users } = json.data;
-    container.innerHTML = `
-      <div class="table-responsive">
-        <table class="table table-hover align-middle">
-          <thead class="table-light">
-            <tr>
-              <th>Người dùng</th>
-              <th>Email</th>
-              <th>Số điện thoại</th>
-              <th>Vai trò</th>
-              <th>Trạng thái</th>
-              <th>Ngày tham gia</th>
-              <th class="text-end">Hành động</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${users.map(u => `
-              <tr>
-                <td>
-                  <div class="d-flex align-items-center gap-2">
-                    <img src="${u.avatar || '/uploads/avatars/default.png'}" width="38" height="38" class="rounded-circle" style="object-fit:cover;">
-                    <div>
-                      <div class="fw-semibold">${u.full_name}</div>
-                      <div class="text-muted small">@${u.username}</div>
-                    </div>
-                  </div>
-                </td>
-                <td>${u.email}</td>
-                <td>${u.phone || 'Chưa có'}</td>
-                <td>
-                  <span class="badge ${u.role === 'admin' ? 'bg-danger' : 'bg-primary'}">${u.role.toUpperCase()}</span>
-                </td>
-                <td>
-                  <span class="badge ${u.status === 'active' ? 'bg-success' : 'bg-dark'}">
-                    ${u.status === 'active' ? 'Hoạt động' : 'Đã khóa'}
-                  </span>
-                </td>
-                <td class="text-muted small">${PatuhiApp.formatTimeAgo(u.created_at)}</td>
-                <td class="text-end text-nowrap">
-                  ${u.status === 'active' ? `
-                    <button class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="toggleUser(${u.id}, 'locked')">
-                      <i class="bi bi-lock me-1"></i> Khóa
-                    </button>
-                  ` : `
-                    <button class="btn btn-sm btn-outline-success rounded-pill px-3" onclick="toggleUser(${u.id}, 'active')">
-                      <i class="bi bi-unlock me-1"></i> Mở khóa
-                    </button>
-                  `}
-                  <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" title="Đổi quyền" onclick="changeRolePrompt(${u.id}, '${u.role}')">
-                    <i class="bi bi-person-gear"></i>
-                  </button>
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (err) {
-    container.innerHTML = '<div class="alert alert-danger">Lỗi kết nối tải người dùng.</div>';
+    const json = await adminRequest(`/api/admin/users/${id}/profile`, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    renderUserProfile(json.data);
+  } catch (error) {
+    if (error.name !== 'AbortError') container.innerHTML = adminEmpty('Chưa thể xem hồ sơ', error.message, 'bi-person-exclamation', `<button type="button" class="btn admin-btn-secondary" data-action="user-profile" data-id="${Number(id)}"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Thử lại</button>`);
+  } finally {
+    if (adminState.requests.profile === controller) container.setAttribute('aria-busy', 'false');
   }
 }
 
-async function toggleUser(id, newStatus) {
-  if (!confirm(`Bạn có chắc muốn ${newStatus === 'locked' ? 'KHÓA' : 'MỞ KHÓA'} tài khoản này không?`)) return;
-
-  try {
-    const res = await fetch(`/api/admin/users/${id}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ status: newStatus })
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminUsers();
-      loadDashboardStats();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (e) {
-    PatuhiApp.showToast('Lỗi cập nhật người dùng.', 'danger');
-  }
+function renderUserProfile({ user, stats, products, violationBanThreshold }) {
+  const name = user.full_name || user.username;
+  const date = user.created_at || user.createdAt;
+  const created = date && !Number.isNaN(new Date(date).getTime()) ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'long' }).format(new Date(date)) : 'Chưa có thông tin';
+  const id = Number(user.id);
+  const recentProducts = products.length ? `<div class="admin-profile-products">${products.map((product) => `<a class="admin-profile-product" href="/product/${Number(product.id)}" target="_blank" rel="noopener">${adminThumbnail(product)}<span class="admin-cell-copy"><strong>${escapeAdminHtml(product.title)}</strong><small>${escapeAdminHtml(PatuhiApp.formatPrice(product.price))} · ${escapeAdminHtml(product.category?.name || 'Chưa phân loại')}</small></span>${adminBadge(product.status)}<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>`).join('')}</div>`
+    : adminEmpty('Người dùng chưa đăng sản phẩm', 'Các sản phẩm mới nhất của người dùng sẽ hiển thị tại đây.', 'bi-box-seam', '', true);
+  document.getElementById('user-profile-body').innerHTML = `
+    <div class="admin-profile-hero">${adminAvatar(user, true)}<div><h3>${escapeAdminHtml(name)}</h3><p>@${escapeAdminHtml(user.username)} <span>· Mã #${id}</span></p><div class="admin-profile-badges"><span class="admin-role ${user.role === 'admin' ? 'is-admin' : ''}">${adminRoleNames[user.role] || 'Khách'}</span>${adminBadge(user.status)}</div></div></div>
+    <div class="admin-profile-stats"><div><strong>${adminNumber.format(stats.products)}</strong><span>Sản phẩm đã đăng</span></div><div><strong>${adminNumber.format(user.removed_violations_count || 0)} / ${adminNumber.format(violationBanThreshold)}</strong><span>Bài vi phạm / Ngưỡng khóa</span></div><div><strong>${adminNumber.format(stats.comments)}</strong><span>Bình luận</span></div><div><strong>${adminNumber.format(stats.reports)}</strong><span>Báo cáo đã gửi</span></div></div>
+    <dl class="admin-profile-meta"><div><dt><i class="bi bi-envelope" aria-hidden="true"></i>Email</dt><dd>${user.email ? `<a href="mailto:${escapeAdminHtml(user.email)}">${escapeAdminHtml(user.email)}</a>` : 'Chưa cung cấp'}</dd></div><div><dt><i class="bi bi-telephone" aria-hidden="true"></i>Số điện thoại</dt><dd>${escapeAdminHtml(user.phone || 'Chưa cung cấp')}</dd></div><div><dt><i class="bi bi-calendar3" aria-hidden="true"></i>Ngày tham gia</dt><dd>${escapeAdminHtml(created)}</dd></div><div><dt><i class="bi bi-clock-history" aria-hidden="true"></i>Hoạt động gần nhất</dt><dd>${user.last_active_at ? adminDate(user.last_active_at) : 'Chưa có thông tin'}</dd></div></dl>
+    <div class="admin-profile-section-heading"><h3>Sản phẩm gần đây</h3><span>${products.length ? `${products.length} / ${adminNumber.format(stats.products)} sản phẩm` : 'Chưa có sản phẩm'}</span></div>${recentProducts}
+    <a href="/profile?profile=${id}" target="_blank" rel="noopener" class="btn admin-btn-secondary admin-profile-public-link"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Xem hồ sơ công khai</a>`;
 }
 
-async function changeRolePrompt(id, currentRole) {
-  const newRole = currentRole === 'admin' ? 'member' : 'admin';
-  if (!confirm(`Chuyển vai trò người dùng này sang: ${newRole.toUpperCase()}?`)) return;
-
-  try {
-    const res = await fetch(`/api/admin/users/${id}/role`, {
-      method: 'PUT',
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ role: newRole })
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminUsers();
-      loadDashboardStats();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (e) {
-    PatuhiApp.showToast('Lỗi đổi vai trò.', 'danger');
-  }
+function renderAdminReports(reports) {
+  return adminTable(['Báo cáo / Tin đăng', 'Người báo cáo', 'Nội dung phản ánh', 'Trạng thái', 'Ghi chú xử lý', 'Thao tác'], reports.map((report) => {
+    const id = Number(report.id);
+    return `<tr><td>${report.product ? `<a href="/product/${Number(report.product.id)}" target="_blank" rel="noopener" class="admin-cell-title" title="${escapeAdminHtml(report.product.title)}">${escapeAdminHtml(report.product.title)}</a>` : '<span class="admin-cell-title">Tin đăng đã được gỡ</span>'}<span class="admin-cell-subtitle">Báo cáo #${id} · ${adminDate(report.created_at || report.createdAt)}</span></td><td><span class="admin-cell-title">${escapeAdminHtml(report.reporter?.full_name || 'Người dùng')}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(report.reporter?.username || '—')}</span></td><td><span class="admin-cell-reason">${escapeAdminHtml(adminReasons[report.reason] || report.reason)}</span><span class="admin-cell-note">${escapeAdminHtml(report.description || 'Không có mô tả bổ sung.')}</span></td><td>${adminBadge(report.status, true)}</td><td><span class="admin-cell-note">${escapeAdminHtml(report.admin_note || 'Chưa có ghi chú')}</span></td><td><div class="admin-row-actions"><button class="btn admin-btn-secondary" data-action="process-report" data-id="${id}"><i class="bi ${['pending', 'reviewed'].includes(report.status) ? 'bi-shield-check' : 'bi-eye'}" aria-hidden="true"></i>${['pending', 'reviewed'].includes(report.status) ? 'Xử lý' : 'Chi tiết'}</button></div></td></tr>`;
+  }));
 }
 
-// 4. Quản Lý Danh Mục (Requirement 30)
+function renderAdminComments(comments) {
+  return adminTable(['Sản phẩm', 'Người bình luận', 'Nội dung', 'Trạng thái', 'Thời gian', 'Thao tác'], comments.map((comment) => {
+    const id = Number(comment.id);
+    const product = comment.product || {};
+    const user = comment.user || {};
+    return `<tr><td><div class="admin-cell-product">${adminThumbnail(product)}<div class="admin-cell-copy">${product.id ? `<a href="/product/${Number(product.id)}" target="_blank" rel="noopener" class="admin-cell-title">${escapeAdminHtml(product.title)}</a>` : '<span class="admin-cell-title">Tin đăng đã được gỡ</span>'}<span class="admin-cell-subtitle">Bình luận #${id}</span></div></div></td><td><div class="admin-cell-user">${adminAvatar(user)}<div><span class="admin-cell-title">${escapeAdminHtml(user.full_name || user.username || 'Người dùng')}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(user.username || '—')}</span></div></div></td><td class="admin-comment-content"><span class="admin-cell-note">${escapeAdminHtml(comment.content)}</span>${comment.rating ? `<span class="admin-rating"><i class="bi bi-star-fill" aria-hidden="true"></i>${Number(comment.rating)}/5</span>` : ''}</td><td>${adminBadge(comment.status)}</td><td>${adminDate(comment.created_at || comment.createdAt)}</td><td><div class="admin-row-actions"><button class="admin-icon-button" data-action="detail-comment" data-id="${id}" title="Xem chi tiết" aria-label="Xem chi tiết bình luận"><i class="bi bi-eye" aria-hidden="true"></i></button>${comment.status !== 'APPROVED' ? `<button class="btn admin-btn-success" data-action="approve-comment" data-id="${id}" title="Duyệt bình luận" aria-label="Duyệt bình luận"><i class="bi bi-check-lg" aria-hidden="true"></i></button>` : ''}${comment.status !== 'REJECTED' ? `<button class="btn admin-btn-reject" data-action="reject-comment" data-id="${id}" title="Từ chối bình luận" aria-label="Từ chối bình luận"><i class="bi bi-x-lg" aria-hidden="true"></i></button>` : ''}<button class="admin-icon-button danger" data-action="delete-comment" data-id="${id}" title="Xóa bình luận" aria-label="Xóa bình luận"><i class="bi bi-trash3" aria-hidden="true"></i></button></div></td></tr>`;
+  }), 'admin-comments-table');
+}
+
+function renderAdminPagination(tab, data, count) {
+  const page = Number(data.page) || 1;
+  const totalPages = Math.max(1, Number(data.totalPages) || 1);
+  const limit = Number(document.getElementById(adminViews[tab].fields.limit).value);
+  const start = (page - 1) * limit + 1;
+  const pageNumbers = [...new Set([1, page - 1, page, page + 1, totalPages])].filter((number) => number > 0 && number <= totalPages).sort((a, b) => a - b);
+  const pageButton = (number, label, disabled = false, extra = '') => `<button class="admin-page-button ${extra}" data-page="${number}" data-page-tab="${tab}" ${disabled ? 'disabled' : ''} aria-label="${number < page ? 'Trang trước' : number > page ? 'Trang sau' : 'Trang hiện tại'} ${number}" ${number === page ? 'aria-current="page"' : ''}>${label}</button>`;
+  return `<div class="admin-pagination"><span class="admin-pagination-info">Hiển thị <strong>${adminNumber.format(start)}–${adminNumber.format(start + count - 1)}</strong> trong <strong>${adminNumber.format(data.total)}</strong> kết quả</span><nav class="admin-page-buttons" aria-label="Phân trang">${pageButton(page - 1, '<i class="bi bi-chevron-left" aria-hidden="true"></i>', page === 1)}${pageNumbers.map((number, index) => `${index && number - pageNumbers[index - 1] > 1 ? '<span class="admin-page-ellipsis">…</span>' : ''}${pageButton(number, number, false, number === page ? 'active' : '')}`).join('')}${pageButton(page + 1, '<i class="bi bi-chevron-right" aria-hidden="true"></i>', page === totalPages)}</nav></div>`;
+}
+
 async function loadAdminCategories() {
   const container = document.getElementById('admin-categories-container');
+  adminState.requests.categories?.abort();
+  const controller = new AbortController();
+  adminState.requests.categories = controller;
+  container.setAttribute('aria-busy', 'true');
+  container.innerHTML = adminLoading('Đang tải danh mục...');
   try {
-    const res = await fetch('/api/categories');
-    const json = await res.json();
-    if (!res.ok) return;
-
-    const cats = json.data.categories;
-    container.innerHTML = `
-      <div class="table-responsive">
-        <table class="table table-hover align-middle">
-          <thead class="table-light">
-            <tr>
-              <th>ID</th>
-              <th>Icon</th>
-              <th>Tên danh mục</th>
-              <th>Slug đường dẫn</th>
-              <th>Mô tả</th>
-              <th class="text-end">Hành động</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${cats.map(c => `
-              <tr>
-                <td>${c.id}</td>
-                <td><i class="bi ${c.icon || 'bi-tag'} fs-4 text-warning"></i></td>
-                <td class="fw-bold">${c.name}</td>
-                <td><code>${c.slug}</code></td>
-                <td class="text-muted small">${c.description || ''}</td>
-                <td class="text-end text-nowrap">
-                  <button class="btn btn-sm btn-outline-primary rounded-pill px-3 me-1" onclick='prepareEditCategory(${JSON.stringify(c)})'>
-                    <i class="bi bi-pencil me-1"></i> Sửa
-                  </button>
-                  <button class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="deleteCategory(${c.id})">
-                    <i class="bi bi-trash me-1"></i> Xóa
-                  </button>
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (e) {
-    container.innerHTML = '<div class="alert alert-danger">Lỗi tải danh mục.</div>';
+    const json = await adminRequest('/api/categories', { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    adminState.cache.categories = json.data.categories || [];
+    renderAdminCategories();
+  } catch (error) {
+    if (error.name !== 'AbortError') container.innerHTML = adminError(error.message, 'categories');
+  } finally {
+    if (adminState.requests.categories === controller) container.setAttribute('aria-busy', 'false');
   }
 }
 
-function prepareAddCategory() {
-  document.getElementById('catModalTitle').innerText = 'Thêm Danh Mục Mới';
-  document.getElementById('cat-id').value = '';
-  document.getElementById('cat-name').value = '';
-  document.getElementById('cat-icon').value = 'bi-grid';
-  document.getElementById('cat-description').value = '';
+function adminCategoryIcon(value) { return /^bi-[a-z0-9-]+$/.test(value || '') ? value : 'bi-grid'; }
+
+function renderAdminCategories() {
+  const q = document.getElementById('admin-search-category').value.trim().toLocaleLowerCase('vi');
+  const categories = (adminState.cache.categories || []).filter((category) => `${category.name} ${category.description || ''}`.toLocaleLowerCase('vi').includes(q));
+  document.getElementById('categories-result-count').textContent = adminNumber.format(categories.length);
+  document.getElementById('admin-categories-container').innerHTML = categories.length ? categories.map((category, index) => {
+    const count = adminState.stats?.products.byCategory?.find((item) => Number(item.id) === Number(category.id))?.count;
+    return `<article class="admin-category-card"><div class="admin-category-card-top"><span class="admin-category-icon ${adminTones[index % 4]}"><i class="bi ${adminCategoryIcon(category.icon)}" aria-hidden="true"></i></span><span class="admin-category-id">#${Number(category.id)}</span></div><h3>${escapeAdminHtml(category.name)}</h3><p>${escapeAdminHtml(category.description || 'Chưa có mô tả cho danh mục này.')}</p><div class="admin-category-card-footer"><span>${count === undefined ? 'Danh mục sản phẩm' : `${adminNumber.format(count)} tin đăng`}</span><div class="admin-row-actions"><button class="admin-text-button" data-action="edit-category" data-id="${Number(category.id)}"><i class="bi bi-pencil" aria-hidden="true"></i>Chỉnh sửa</button><button class="admin-icon-button danger" data-action="delete-category" data-id="${Number(category.id)}" title="Xóa danh mục" aria-label="Xóa danh mục ${escapeAdminHtml(category.name)}"><i class="bi bi-trash3" aria-hidden="true"></i></button></div></div></article>`;
+  }).join('') : adminEmpty(q ? 'Không tìm thấy danh mục' : 'Bắt đầu với danh mục đầu tiên', q ? 'Thử tìm với tên khác hoặc xóa từ khóa tìm kiếm.' : 'Tạo danh mục để người mua dễ tìm kiếm sản phẩm.', 'bi-collection');
 }
 
-function prepareEditCategory(c) {
-  document.getElementById('catModalTitle').innerText = 'Chỉnh Sửa Danh Mục';
-  document.getElementById('cat-id').value = c.id;
-  document.getElementById('cat-name').value = c.name;
-  document.getElementById('cat-icon').value = c.icon || '';
-  document.getElementById('cat-description').value = c.description || '';
-  new bootstrap.Modal(document.getElementById('categoryModal')).show();
+function openCategoryModal(category = null) {
+  const form = document.getElementById('category-form');
+  form.reset();
+  document.getElementById('cat-name').setCustomValidity('');
+  document.getElementById('category-error').classList.add('d-none');
+  document.getElementById('catModalTitle').textContent = category ? 'Chỉnh sửa danh mục' : 'Thêm danh mục';
+  document.getElementById('cat-id').value = category?.id || '';
+  document.getElementById('cat-name').value = category?.name || '';
+  const icon = adminCategoryIcon(category?.icon);
+  const select = document.getElementById('cat-icon');
+  select.querySelectorAll('[data-custom-icon]').forEach((option) => option.remove());
+  if (![...select.options].some((option) => option.value === icon)) {
+    const option = new Option('Biểu tượng hiện tại', icon);
+    option.dataset.customIcon = 'true';
+    select.add(option);
+  }
+  select.value = icon;
+  document.getElementById('cat-description').value = category?.description || '';
+  updateCategoryPreview();
+  const modal = document.getElementById('categoryModal');
+  modal.addEventListener('shown.bs.modal', () => document.getElementById('cat-name').focus(), { once: true });
+  bootstrap.Modal.getOrCreateInstance(modal).show();
 }
 
-async function handleSaveCategory(e) {
-  e.preventDefault();
+function updateCategoryPreview() {
+  document.getElementById('cat-icon-preview').className = `bi ${adminCategoryIcon(document.getElementById('cat-icon').value)}`;
+  document.getElementById('cat-name-preview').textContent = document.getElementById('cat-name').value.trim() || 'Danh mục mới';
+}
+
+function setAdminFormBusy(form, busy) {
+  form.dataset.busy = String(busy);
+  form.querySelectorAll('button, input, select, textarea').forEach((field) => { field.disabled = busy; });
+  const submit = form.querySelector('[type="submit"]');
+  if (busy) {
+    submit.dataset.idleLabel = submit.innerHTML;
+    submit.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Đang xử lý...';
+  } else if (submit.dataset.idleLabel) {
+    submit.innerHTML = submit.dataset.idleLabel;
+    delete submit.dataset.idleLabel;
+  }
+}
+
+async function handleSaveCategory(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (form.dataset.busy === 'true') return;
+  const nameInput = document.getElementById('cat-name');
+  nameInput.setCustomValidity(nameInput.value.trim() ? '' : 'Vui lòng nhập tên danh mục.');
+  if (!form.reportValidity()) return;
   const id = document.getElementById('cat-id').value;
-  const name = document.getElementById('cat-name').value.trim();
-  const icon = document.getElementById('cat-icon').value.trim();
-  const description = document.getElementById('cat-description').value.trim();
-
-  const url = id ? `/api/admin/categories/${id}` : '/api/admin/categories';
-  const method = id ? 'PUT' : 'POST';
-
+  const body = { name: nameInput.value.trim(), icon: document.getElementById('cat-icon').value, description: document.getElementById('cat-description').value.trim() };
+  const errorElement = document.getElementById('category-error');
+  errorElement.classList.add('d-none');
+  setAdminFormBusy(form, true);
   try {
-    const res = await fetch(url, {
-      method,
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ name, icon, description })
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      bootstrap.Modal.getInstance(document.getElementById('categoryModal')).hide();
-      loadAdminCategories();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (err) {
-    PatuhiApp.showToast('Lỗi lưu danh mục.', 'danger');
-  }
+    const json = await adminRequest(id ? `/api/admin/categories/${id}` : '/api/admin/categories', { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    setAdminFormBusy(form, false);
+    bootstrap.Modal.getInstance(document.getElementById('categoryModal')).hide();
+    adminToast(json.message);
+    await Promise.all([loadAdminCategories(), loadDashboardStats()]);
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.classList.remove('d-none');
+  } finally { setAdminFormBusy(form, false); }
 }
 
-async function deleteCategory(id) {
-  if (!confirm('Bạn có chắc chắn muốn xóa danh mục này?')) return;
+function openAdminAction(config) {
+  adminState.action = config;
+  const form = document.getElementById('admin-action-form');
+  form.reset();
+  document.getElementById('admin-action-error').classList.add('d-none');
+  document.getElementById('admin-action-title').textContent = config.title;
+  document.getElementById('admin-action-description').textContent = config.description;
+  document.getElementById('admin-action-icon').className = `admin-action-icon ${config.danger ? 'tone-rose' : 'tone-amber'}`;
+  document.getElementById('admin-action-icon').innerHTML = `<i class="bi ${config.icon || 'bi-shield-check'}" aria-hidden="true"></i>`;
+  const button = document.getElementById('admin-action-confirm');
+  button.className = `btn ${config.danger ? 'admin-btn-danger' : 'admin-btn-primary'}`;
+  button.textContent = config.label || 'Xác nhận';
+  button.classList.toggle('d-none', Boolean(config.readonly));
+  document.getElementById('admin-action-note-group').classList.toggle('d-none', !config.note);
+  document.getElementById('admin-action-role-group').classList.toggle('d-none', !config.role);
+  document.getElementById('admin-action-decision-group').classList.toggle('d-none', !config.decision);
+  document.getElementById('admin-action-product-status-group').classList.toggle('d-none', !config.productStatus);
+  document.getElementById('admin-action-product-status').value = config.productStatus || 'pending';
+  document.getElementById('admin-action-role').value = config.role || 'member';
+  const note = document.getElementById('admin-action-note');
+  note.setCustomValidity('');
+  note.required = Boolean(config.note?.required);
+  note.maxLength = config.note?.maxLength || (config.note?.required ? 255 : 2000);
+  note.value = config.note?.value || '';
+  note.placeholder = config.note?.placeholder || 'Thêm ghi chú cho người gửi báo cáo...';
+  document.getElementById('admin-action-note-label').textContent = config.note?.label || 'Ghi chú xử lý (tùy chọn)';
+  const decision = document.getElementById('admin-action-decision');
+  decision.querySelector('[value="resolved_hide"]').disabled = !config.hasProduct;
+  decision.value = config.hasProduct ? 'resolved_hide' : 'resolved';
+  if (config.productStatus) updateAdminProductStatusNote();
+  const modal = document.getElementById('adminActionModal');
+  modal.addEventListener('shown.bs.modal', () => {
+    if (config.note?.required) note.focus();
+    else if (!config.readonly) button.focus();
+  }, { once: true });
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+}
+
+function updateAdminProductStatusNote() {
+  if (!adminState.action?.productStatus) return;
+  const rejected = document.getElementById('admin-action-product-status').value === 'rejected';
+  document.getElementById('admin-action-note-group').classList.toggle('d-none', !rejected);
+  document.getElementById('admin-action-note').required = rejected;
+  document.getElementById('admin-action-note').setCustomValidity('');
+  document.getElementById('admin-action-note-label').textContent = 'Lý do từ chối *';
+}
+
+async function submitAdminAction(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const config = adminState.action;
+  if (form.dataset.busy === 'true' || !config || config.readonly) return;
+  const note = document.getElementById('admin-action-note');
+  note.setCustomValidity(note.required && !note.value.trim() ? 'Vui lòng nhập lý do từ chối.' : '');
+  if (!form.reportValidity()) return;
+  const values = { note: note.value.trim(), role: document.getElementById('admin-action-role').value, decision: document.getElementById('admin-action-decision').value, productStatus: document.getElementById('admin-action-product-status').value };
+  const errorElement = document.getElementById('admin-action-error');
+  errorElement.classList.add('d-none');
+  setAdminFormBusy(form, true);
   try {
-    const res = await fetch(`/api/admin/categories/${id}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminCategories();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (e) {
-    PatuhiApp.showToast('Lỗi xóa danh mục.', 'danger');
-  }
+    const json = await config.submit(values);
+    setAdminFormBusy(form, false);
+    bootstrap.Modal.getInstance(document.getElementById('adminActionModal')).hide();
+    adminToast(json.message);
+    await Promise.all([loadDashboardStats(), loadActiveAdminView()]);
+  } catch (error) {
+    errorElement.textContent = error.message;
+    errorElement.classList.remove('d-none');
+  } finally { setAdminFormBusy(form, false); }
 }
 
-// 5. Xử Lý Báo Cáo Vi Phạm (Requirement 31)
-async function loadAdminReports() {
-  const container = document.getElementById('admin-reports-container');
-  const status = document.getElementById('admin-filter-report-status').value;
-
+async function quickAdminAction(button, url, body) {
+  const label = button.innerHTML;
+  button.disabled = true;
+  button.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span>';
   try {
-    const res = await fetch(`/api/admin/reports?status=${status}`, {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (!res.ok) return;
-
-    const { reports } = json.data;
-    if (!reports || reports.length === 0) {
-      container.innerHTML = '<div class="text-center py-4 text-muted">Không có báo cáo nào!</div>';
-      return;
-    }
-
-    const reasonMap = {
-      'fraud': 'Lừa đảo tiền / cọc',
-      'fake': 'Hàng giả, nhái',
-      'offensive': 'Phản cảm',
-      'wrong_category': 'Sai danh mục',
-      'other': 'Khác'
-    };
-
-    container.innerHTML = `
-      <div class="table-responsive">
-        <table class="table table-hover align-middle">
-          <thead class="table-light">
-            <tr>
-              <th>ID</th>
-              <th>Sản phẩm bị báo cáo</th>
-              <th>Người báo cáo</th>
-              <th>Lý do</th>
-              <th>Trạng thái</th>
-              <th>Ghi chú BQT</th>
-              <th class="text-end">Xử lý</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${reports.map(r => {
-              const p = r.product;
-              const rep = r.reporter || {};
-              return `
-                <tr>
-                  <td>#${r.id}</td>
-                  <td>
-                    ${p ? `
-                      <a href="/product/${p.id}" target="_blank" class="fw-bold text-dark text-decoration-none">
-                        ${p.title}
-                      </a>
-                    ` : '<span class="text-muted">(Đã gỡ/xóa)</span>'}
-                  </td>
-                  <td>
-                    <div>${rep.full_name || 'N/A'}</div>
-                    <span class="text-muted small">@${rep.username}</span>
-                  </td>
-                  <td>
-                    <span class="fw-bold text-danger">${reasonMap[r.reason] || r.reason}</span>
-                    ${r.description ? `<div class="small text-muted">${r.description}</div>` : ''}
-                  </td>
-                  <td>
-                    <span class="badge ${r.status === 'resolved' ? 'bg-success' : (r.status === 'pending' ? 'bg-warning text-dark' : 'bg-secondary')}">
-                      ${r.status.toUpperCase()}
-                    </span>
-                  </td>
-                  <td class="small text-secondary">${r.admin_note || 'Chưa có'}</td>
-                  <td class="text-end text-nowrap">
-                    ${r.status === 'pending' ? `
-                      <button class="btn btn-sm btn-danger rounded-pill px-2 me-1" onclick="processReportAction(${r.id}, 'resolved', true)" title="Xác nhận vi phạm & Gỡ bỏ tin">
-                        <i class="bi bi-shield-x me-1"></i> Gỡ tin
-                      </button>
-                      <button class="btn btn-sm btn-outline-secondary rounded-pill px-2" onclick="processReportAction(${r.id}, 'dismissed', false)" title="Bác bỏ báo cáo">
-                        <i class="bi bi-slash-circle me-1"></i> Bác bỏ
-                      </button>
-                    ` : `
-                      <span class="text-muted small">Đã xử lý</span>
-                    `}
-                  </td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (err) {
-    container.innerHTML = '<div class="alert alert-danger">Lỗi tải báo cáo.</div>';
-  }
+    const json = await adminRequest(url, { method: 'PATCH', body: JSON.stringify(body) });
+    adminToast(json.message);
+    await Promise.all([loadDashboardStats(), loadActiveAdminView()]);
+  } catch (error) { adminToast(error.message, 'danger'); }
+  finally { if (button.isConnected) { button.disabled = false; button.innerHTML = label; } }
 }
 
-async function processReportAction(id, status, hide_product) {
-  const note = prompt('Nhập ghi chú xử lý của Quản Trị Viên (tùy chọn):', hide_product ? 'Xác nhận vi phạm, gỡ bỏ tin đăng khỏi sàn.' : 'Không phát hiện dấu hiệu vi phạm.');
-  if (note === null) return;
-
-  try {
-    const res = await fetch(`/api/admin/reports/${id}/process`, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ status, admin_note: note, hide_product })
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminReports();
-      loadDashboardStats();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (e) {
-    PatuhiApp.showToast('Lỗi xử lý báo cáo.', 'danger');
-  }
-}
-// 6. Quản Lý Bình Luận Sản Phẩm
-function escapeCommentHtml(value) {
-  return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, ch => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  })[ch]);
-}
-
-function scheduleCommentReload() {
-  clearTimeout(commentSearchTimer);
-  commentSearchTimer = setTimeout(loadAdminComments, 300);
-}
-
-async function loadAdminComments() {
-  const container = document.getElementById('admin-comments-container');
-  const status = document.getElementById('comment-status-filter').value;
-  const q = document.getElementById('admin-search-comment').value.trim();
-
-  container.innerHTML = '<div class="text-center py-4 text-muted">Đang tải bình luận...</div>';
-
-  try {
-    const params = new URLSearchParams({ status, q, limit: '50' });
-    const res = await fetch(`/api/admin/comments?${params.toString()}`, {
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      container.innerHTML = `<div class="alert alert-danger">${escapeCommentHtml(json.message)}</div>`;
-      return;
-    }
-
-    const { comments = [] } = json.data || {};
-    adminCommentsCache = comments;
-    const startIndex = ((Number(json.data && json.data.page) - 1) * 50) || 0;
-    if (comments.length === 0) {
-      container.innerHTML = '<div class="text-center py-4 text-muted">Không có bình luận nào phù hợp!</div>';
-      return;
-    }
-
-    const statusInfo = {
-      PENDING: { label: 'Chờ duyệt', badge: 'bg-warning text-dark' },
-      APPROVED: { label: 'Đã duyệt', badge: 'bg-success' },
-      REJECTED: { label: 'Bị từ chối', badge: 'bg-danger' }
-    };
-
-    container.innerHTML = `
-      <div class="table-responsive">
-        <table class="table table-hover align-middle">
-          <thead class="table-light">
-            <tr>
-              <th>STT</th>
-              <th>Hình ảnh</th>
-              <th>Sản phẩm</th>
-              <th>Người bình luận</th>
-              <th>Nội dung</th>
-              <th>Thời gian</th>
-              <th>Trạng thái</th>
-              <th class="text-end">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${comments.map((c, index) => {
-              const user = c.user || {};
-              const product = c.product || {};
-              const images = product.images || [];
-              const productImage = images.find(img => img.is_primary) || images[0];
-              const st = statusInfo[c.status] || statusInfo.PENDING;
-              const name = escapeCommentHtml(user.full_name || user.username || 'Người dùng');
-              const username = escapeCommentHtml(user.username || '');
-              const avatar = escapeCommentHtml(user.avatar || '/uploads/avatars/default.png');
-              const productTitle = escapeCommentHtml(product.title || '(Sản phẩm đã gỡ)');
-              const productThumb = escapeCommentHtml(productImage ? productImage.image_url : 'https://placehold.co/50x50');
-              const content = escapeCommentHtml(c.content);
-              const time = escapeCommentHtml(PatuhiApp.formatTimeAgo(c.created_at || c.createdAt));
-
-              return `
-                <tr>
-                  <td class="text-muted small">${startIndex + index + 1}</td>
-                  <td>
-                    <img src="${productThumb}" width="50" height="50" class="rounded border" style="object-fit:cover;" onerror="this.onerror=null;this.src='https://placehold.co/50x50'">
-                  </td>
-                  <td>
-                    ${product.id ? `<a href="/product/${Number(product.id)}" target="_blank" class="text-decoration-none small fw-semibold">${productTitle}</a>` : `<span class="text-muted small">${productTitle}</span>`}
-                  </td>
-                  <td>
-                    <div class="d-flex align-items-center gap-2">
-                      <img src="${avatar}" width="38" height="38" class="rounded-circle" style="object-fit:cover;" onerror="this.style.display='none'">
-                      <div>
-                        <div class="small fw-semibold">${name}</div>
-                        <div class="text-muted small">@${username}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    <div class="small text-secondary" style="max-width: 360px; white-space: pre-wrap; word-break: break-word;">${content}</div>
-                  </td>
-                  <td class="text-muted small text-nowrap">${time}</td>
-                  <td><span class="badge ${st.badge}">${escapeCommentHtml(st.label)}</span></td>
-                  <td class="text-end text-nowrap">
-                    <button class="btn btn-sm btn-outline-primary rounded-pill px-2 me-1" onclick="openCommentDetailModal(${Number(c.id)})" title="Xem chi tiết">
-                      <i class="bi bi-eye"></i>
-                    </button>
-                    ${c.status !== 'APPROVED' ? `
-                      <button class="btn btn-sm btn-success rounded-pill px-2 me-1" onclick="reviewCommentAction(${Number(c.id)}, 'approve')" title="Duyệt">
-                        <i class="bi bi-check-lg"></i>
-                      </button>
-                    ` : ''}
-                    ${c.status !== 'REJECTED' ? `
-                      <button class="btn btn-sm btn-outline-danger rounded-pill px-2 me-1" onclick="reviewCommentAction(${Number(c.id)}, 'reject')" title="Từ chối">
-                        <i class="bi bi-x-lg"></i>
-                      </button>
-                    ` : ''}
-                    <button class="btn btn-sm btn-danger rounded-pill px-2" onclick="removeCommentAction(${Number(c.id)})" title="Xóa">
-                      <i class="bi bi-trash"></i>
-                    </button>
-                  </td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  } catch (err) {
-    container.innerHTML = '<div class="alert alert-danger">Lỗi kết nối tải bình luận.</div>';
-  }
-}
-
-async function reviewCommentAction(id, action) {
-  try {
-    const res = await fetch(`/api/admin/comments/${id}/review`, {
-      method: 'PATCH',
-      headers: {
-        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ action })
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminComments();
-      loadDashboardStats();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (e) {
-    PatuhiApp.showToast('Lỗi máy chủ khi duyệt bình luận.', 'danger');
-  }
-}
-
-function openCommentDetailModal(id) {
-  const comment = adminCommentsCache.find(item => item.id === id);
-  if (!comment) {
-    PatuhiApp.showToast('Không tìm thấy thông tin bình luận.', 'danger');
-    return;
-  }
-
+function openCommentDetailModal(comment) {
   const user = comment.user || {};
   const product = comment.product || {};
-  const statusInfo = {
-    PENDING: { label: 'Chờ duyệt', badge: 'bg-warning text-dark' },
-    APPROVED: { label: 'Đã duyệt', badge: 'bg-success' },
-    REJECTED: { label: 'Bị từ chối', badge: 'bg-danger' }
-  };
-  const st = statusInfo[comment.status] || statusInfo.PENDING;
-  const name = user.full_name || user.username || 'Người dùng';
-
-  // Mọi nội dung động đều dùng textContent để tránh XSS
-  const avatar = document.getElementById('comment-detail-avatar');
-  avatar.onerror = function () {
-    this.onerror = null;
-    this.src = 'https://ui-avatars.com/api/?name=' + encodeURIComponent(name) + '&background=ff8800&color=fff';
-  };
-  avatar.src = user.avatar || '/uploads/avatars/default.png';
-
-  document.getElementById('comment-detail-name').textContent = name;
-  document.getElementById('comment-detail-username').textContent = '@' + (user.username || '');
-
-  const productLink = document.getElementById('comment-detail-product');
-  if (product.id) {
-    productLink.textContent = product.title || '';
-    productLink.href = '/product/' + Number(product.id);
-  } else {
-    productLink.textContent = '(Sản phẩm đã gỡ)';
-    productLink.removeAttribute('href');
-  }
-
-  document.getElementById('comment-detail-time').textContent = PatuhiApp.formatTimeAgo(comment.created_at || comment.createdAt);
-  document.getElementById('comment-detail-rating').textContent = comment.rating ? `${comment.rating}/5 sao` : '—';
-
-  const statusBadge = document.getElementById('comment-detail-status');
-  statusBadge.className = 'badge ' + st.badge;
-  statusBadge.textContent = st.label;
-
-  document.getElementById('comment-detail-content').textContent = comment.content || '';
-
+  document.getElementById('comment-detail-body').innerHTML = `<div class="admin-detail-user">${adminAvatar(user, true)}<div><strong>${escapeAdminHtml(user.full_name || user.username || 'Người dùng')}</strong><small>@${escapeAdminHtml(user.username || '—')}</small></div></div><dl class="admin-detail-meta"><div><dt>Thời gian gửi</dt><dd>${adminDate(comment.created_at || comment.createdAt)}</dd></div><div><dt>Trạng thái</dt><dd>${adminBadge(comment.status)}</dd></div><div><dt>Đánh giá</dt><dd>${comment.rating ? `<span class="admin-rating"><i class="bi bi-star-fill" aria-hidden="true"></i>${Number(comment.rating)}/5 sao</span>` : 'Không có đánh giá sao'}</dd></div><div><dt>Mã bình luận</dt><dd>#${Number(comment.id)}</dd></div></dl>${product.id ? `<a class="admin-detail-product" href="/product/${Number(product.id)}" target="_blank" rel="noopener"><small>Sản phẩm được bình luận</small><strong>${escapeAdminHtml(product.title)} <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></strong></a>` : '<p class="admin-cell-subtitle">Tin đăng đã được gỡ khỏi hệ thống.</p>'}<span class="form-label">Nội dung bình luận</span><div class="admin-detail-content">${escapeAdminHtml(comment.content)}</div>`;
   bootstrap.Modal.getOrCreateInstance(document.getElementById('commentDetailModal')).show();
 }
 
-async function removeCommentAction(id) {
-  if (!confirm('Bạn có chắc chắn muốn xóa bình luận này? Hành động này không thể hoàn tác.')) return;
+function resetAdminFilters(tab) {
+  clearTimeout(adminState.timers[tab]);
+  Object.values(adminViews[tab].fields || {}).forEach((id) => {
+    const field = document.getElementById(id);
+    field.value = field.tagName === 'SELECT' ? field.options[0].value : '';
+  });
+  adminState.pages[tab] = 1;
+  syncAdminUrl(true);
+  return tab === 'categories' ? renderAdminCategories() : loadAdminList(tab);
+}
 
-  try {
-    const res = await fetch(`/api/admin/comments/${id}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${localStorage.getItem('token') || ''}` }
-    });
-    const json = await res.json();
-    if (res.ok) {
-      PatuhiApp.showToast(json.message, 'success');
-      loadAdminComments();
-      loadDashboardStats();
-    } else {
-      PatuhiApp.showToast(json.message, 'danger');
-    }
-  } catch (e) {
-    PatuhiApp.showToast('Lỗi máy chủ khi xóa bình luận.', 'danger');
+function handleAdminClick(event) {
+  const target = event.target.closest('button');
+  if (!target) {
+    const row = event.target.closest('tr[data-user-id]');
+    if (row && !event.target.closest('a, input, select, textarea') && !window.getSelection().toString()) openUserProfile(Number(row.dataset.userId));
+    return;
   }
+  if (target.disabled) return;
+  if (target.dataset.adminTab) {
+    const tab = target.dataset.adminTab;
+    if (target.dataset.status) {
+      const fields = adminViews[tab].fields;
+      document.getElementById(fields.status).value = target.dataset.status;
+      if (fields.q) document.getElementById(fields.q).value = '';
+      adminState.pages[tab] = 1;
+    }
+    switchAdminTab(tab);
+    return;
+  }
+  if (target.dataset.retryTab) {
+    if (target.dataset.retryTab === 'stats') loadDashboardStats();
+    else if (target.dataset.retryTab === 'overview') loadOverviewProducts();
+    else if (target.dataset.retryTab === 'categories') loadAdminCategories();
+    else loadAdminList(target.dataset.retryTab);
+    return;
+  }
+  if (target.dataset.resetTab) { resetAdminFilters(target.dataset.resetTab); return; }
+  if (target.dataset.pageTab) {
+    const tab = target.dataset.pageTab;
+    adminState.pages[tab] = Math.max(1, Number(target.dataset.page) || 1);
+    syncAdminUrl();
+    loadAdminList(tab);
+    document.getElementById(`admin-tab-${tab}`).scrollIntoView({ block: 'start', behavior: 'instant' });
+    return;
+  }
+  const action = target.dataset.action;
+  const id = Number(target.dataset.id);
+  if (!action || !id) return;
+  if (action === 'user-profile') return openUserProfile(id);
+  const find = (key) => (adminState.cache[key] || []).find((item) => Number(item.id) === id);
+  if (action === 'product-status' || action === 'delete-product') {
+    const product = find('products');
+    if (!product) return;
+    if (action === 'delete-product') return openAdminAction({ title: 'Xóa sản phẩm', description: `Bạn đang xóa sản phẩm “${product.title}”. Sản phẩm và hình ảnh của tin đăng sẽ được xóa khỏi hệ thống.\n\nTin đã bị báo cáo (chưa bị bác bỏ) sẽ tính 1 vi phạm. Đủ ${adminNumber.format(adminState.violationBanThreshold)} bài vi phạm bị gỡ/xóa, tài khoản người bán sẽ tự động bị khóa.`, label: 'Xóa sản phẩm', icon: 'bi-trash3', danger: true, submit: () => adminRequest(`/api/products/${id}`, { method: 'DELETE' }) });
+    return openAdminAction({ title: 'Cập nhật trạng thái sản phẩm', description: product.title, label: 'Lưu trạng thái', icon: 'bi-sliders', productStatus: product.status, note: { value: product.rejection_reason || '', maxLength: 255, placeholder: 'Giải thích lý do từ chối sản phẩm...' }, submit: async ({ productStatus, note }) => {
+      if (['approved', 'rejected'].includes(productStatus)) return adminRequest(`/api/admin/products/${id}/review`, { method: 'PATCH', body: JSON.stringify({ action: productStatus === 'approved' ? 'approve' : 'reject', rejection_reason: note }) });
+      const json = await adminRequest(`/api/products/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: productStatus }) });
+      return { ...json, message: 'Đã cập nhật trạng thái sản phẩm.' };
+    } });
+  }
+  if (action === 'approve-product') return quickAdminAction(target, `/api/admin/products/${id}/review`, { action: 'approve' });
+  if (action === 'reject-product') {
+    const product = find('pending') || find('overview');
+    return openAdminAction({ title: 'Từ chối tin đăng', description: product?.title || `Tin đăng #${id}`, label: 'Từ chối tin đăng', icon: 'bi-bag-x', danger: true, note: { required: true, label: 'Lý do từ chối *', placeholder: 'Giải thích để người bán có thể điều chỉnh tin đăng...' }, submit: ({ note }) => adminRequest(`/api/admin/products/${id}/review`, { method: 'PATCH', body: JSON.stringify({ action: 'reject', rejection_reason: note }) }) });
+  }
+  if (action === 'user-status' || action === 'user-role') {
+    const user = find('users');
+    if (!user || Number(user.id) === Number(adminState.user.id)) return;
+    if (action === 'user-role') return openAdminAction({ title: 'Cập nhật vai trò', description: `${user.full_name || user.username} (@${user.username})`, label: 'Lưu vai trò', icon: 'bi-person-gear', role: user.role, submit: ({ role }) => adminRequest(`/api/admin/users/${id}/role`, { method: 'PUT', body: JSON.stringify({ role }) }) });
+    const lock = user.status === 'active';
+    return openAdminAction({ title: lock ? 'Khóa tài khoản' : 'Mở khóa tài khoản', description: `${user.full_name || user.username} (@${user.username})\n${lock ? 'Tài khoản sẽ tạm thời không thể đăng nhập và đăng tin.' : 'Người dùng sẽ có thể đăng nhập và sử dụng tài khoản trở lại.'}`, label: lock ? 'Khóa tài khoản' : 'Mở khóa tài khoản', danger: lock, icon: lock ? 'bi-lock' : 'bi-unlock', submit: () => adminRequest(`/api/admin/users/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: lock ? 'locked' : 'active' }) }) });
+  }
+  if (action === 'edit-category') { const category = find('categories'); if (category) openCategoryModal(category); return; }
+  if (action === 'delete-category') {
+    const category = find('categories');
+    return openAdminAction({ title: 'Xóa danh mục', description: `Bạn đang xóa danh mục “${category?.name || id}”. Danh mục cần trống tin đăng trước khi xóa.`, label: 'Xóa danh mục', icon: 'bi-trash3', danger: true, submit: () => adminRequest(`/api/admin/categories/${id}`, { method: 'DELETE' }) });
+  }
+  if (action === 'process-report') {
+    const report = find('reports');
+    if (!report) return;
+    const readonly = !['pending', 'reviewed'].includes(report.status);
+    const description = `Báo cáo #${id} · ${report.product?.title || 'Tin đăng đã gỡ'}\n${adminReasons[report.reason] || report.reason}${report.description ? `\n\n${report.description}` : ''}${readonly ? `\n\nGhi chú xử lý: ${report.admin_note || 'Không có ghi chú.'}` : `\n\nGỡ tin sẽ tính 1 vi phạm cho người bán. Đủ ${adminNumber.format(adminState.violationBanThreshold)} bài vi phạm bị gỡ/xóa, tài khoản sẽ tự động bị khóa. Mỗi sản phẩm chỉ tính một lần.`}`;
+    return openAdminAction({ title: readonly ? 'Chi tiết báo cáo' : 'Xử lý báo cáo', description, label: 'Lưu xử lý', icon: 'bi-flag', readonly, decision: !readonly, hasProduct: Boolean(report.product), note: readonly ? null : { value: report.admin_note || '' }, submit: ({ note, decision }) => adminRequest(`/api/admin/reports/${id}/process`, { method: 'PATCH', body: JSON.stringify({ status: decision === 'resolved_hide' ? 'resolved' : decision, admin_note: note, hide_product: decision === 'resolved_hide' }) }) });
+  }
+  const comment = find('comments');
+  if (!comment) return;
+  if (action === 'detail-comment') return openCommentDetailModal(comment);
+  if (action === 'approve-comment' || action === 'reject-comment') return quickAdminAction(target, `/api/admin/comments/${id}/review`, { action: action === 'approve-comment' ? 'approve' : 'reject' });
+  if (action === 'delete-comment') openAdminAction({ title: 'Xóa bình luận', description: `${comment.user?.full_name || 'Người dùng'}: “${comment.content}”\nBình luận sẽ được xóa khỏi tin đăng.`, label: 'Xóa bình luận', icon: 'bi-chat-square-text', danger: true, submit: () => adminRequest(`/api/admin/comments/${id}`, { method: 'DELETE' }) });
 }

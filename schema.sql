@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `last_active_at` DATETIME NULL,
   `role` ENUM('guest', 'member', 'admin') DEFAULT 'member',
   `status` ENUM('active', 'locked') DEFAULT 'active',
+  `removed_violations_count` INT NOT NULL DEFAULT 0,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS `products` (
   `phone_contact` VARCHAR(20) NULL,
   `status` ENUM('pending', 'approved', 'rejected', 'sold', 'hidden') DEFAULT 'pending',
   `rejection_reason` VARCHAR(255) NULL,
+  `violation_sanctioned` BOOLEAN NOT NULL DEFAULT FALSE,
   `views` INT DEFAULT 0,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

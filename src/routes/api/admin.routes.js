@@ -15,6 +15,7 @@ router.patch('/products/:id/review', adminController.reviewProduct);
 
 // 3. Quản lý người dùng
 router.get('/users', adminController.getUsers);
+router.get('/users/:id/profile', adminController.getUserProfile);
 router.patch('/users/:id/status', adminController.toggleUserStatus);
 router.put('/users/:id/role', adminController.changeUserRole);
 

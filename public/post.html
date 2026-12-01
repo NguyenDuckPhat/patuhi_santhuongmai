@@ -112,7 +112,9 @@
       min-width: 24px;
       background-color: oklch(0.9 0.006 240);
     }
-    .post-step[hidden] { display: none !important; }
+    .post-step[hidden], .post-step [hidden] { display: none !important; }
+    .post-search-options { max-height: 280px; overflow-y: auto; }
+    .post-search-option { text-align: left; white-space: normal; }
     .post-preview-image { width: 88px; height: 88px; border-radius: 8px; object-fit: cover; }
     @media (max-width: 480px) {
       .post-steps { min-width: 620px; }
@@ -174,30 +176,47 @@
           <h5 class="fw-bold mb-3">Thông tin sản phẩm</h5>
           <div class="mb-3">
             <label for="post-title" class="form-label fw-bold">Tiêu đề tin đăng <span class="text-danger">*</span></label>
-            <input type="text" class="form-control form-control-lg fs-6" id="post-title" required minlength="5" maxlength="200" placeholder="Ví dụ: iPhone 13 Pro Max 128GB màu xanh chính hãng...">
-            <div class="form-text">Tiêu đề rõ ràng giúp tin của bạn tiếp cận người mua tốt hơn (5-200 ký tự).</div>
+            <input type="text" class="form-control form-control-lg fs-6" id="post-title" required minlength="5" maxlength="200" aria-describedby="post-title-help" placeholder="Ví dụ: iPhone 13 Pro Max 128GB màu xanh chính hãng...">
+            <div class="form-text" id="post-title-help">Tiêu đề rõ ràng giúp tin của bạn tiếp cận người mua tốt hơn (5-200 ký tự).</div>
           </div>
 
           <div class="row g-3 mb-3">
             <div class="col-md-6">
-              <label for="post-brand" class="form-label fw-bold">Hãng</label>
-              <select class="form-select" id="post-brand">
+              <label for="post-brand-picker" class="form-label fw-bold">Hãng</label>
+              <div class="dropdown position-relative">
+                <button type="button" class="form-select text-start" id="post-brand-picker" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-haspopup="listbox">
+                  <span id="post-brand-picker-label">-- Chọn hãng --</span>
+                </button>
+                <div class="dropdown-menu w-100 p-2" aria-labelledby="post-brand-picker">
+                  <input type="search" class="form-control form-control-sm mb-2" id="post-brand-search" placeholder="Tìm hãng..." autocomplete="off" aria-label="Tìm hãng">
+                  <div id="post-brand-search-empty" class="form-text px-1" hidden>Không tìm thấy hãng phù hợp.</div>
+                  <div id="post-brand-options" class="post-search-options" role="listbox" aria-label="Danh sách hãng"></div>
+                </div>
+              </div>
+              <select class="form-select d-none" id="post-brand" tabindex="-1" aria-hidden="true">
                 <option value="">-- Chọn hãng --</option>
-                <option>Apple</option><option>Samsung</option><option>Xiaomi</option><option>OPPO</option>
-                <option>Vivo</option><option>Huawei</option><option>Sony</option><option>Dell</option>
-                <option>HP</option><option>Lenovo</option><option>Asus</option><option>Acer</option>
-                <option>Honda</option><option>Yamaha</option><option>Toyota</option><option>Khác</option>
+                <option value="Khác">Khác</option>
               </select>
               <input type="text" class="form-control mt-2" id="post-brand-other" maxlength="100" placeholder="Nhập hãng khác" hidden>
             </div>
             <div class="col-md-6">
-              <label for="post-model" class="form-label fw-bold">Model</label>
-              <select class="form-select" id="post-model">
+              <label for="post-model-picker" class="form-label fw-bold">Model</label>
+              <div class="dropdown position-relative">
+                <button type="button" class="form-select text-start" id="post-model-picker" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-haspopup="listbox">
+                  <span id="post-model-picker-label">-- Chọn model --</span>
+                </button>
+                <div class="dropdown-menu w-100 p-2" aria-labelledby="post-model-picker">
+                  <input type="search" class="form-control form-control-sm mb-2" id="post-model-search" placeholder="Tìm model..." autocomplete="off" aria-label="Tìm model">
+                  <div id="post-model-search-empty" class="form-text px-1" hidden>Không tìm thấy model phù hợp.</div>
+                  <div id="post-model-options" class="post-search-options" role="listbox" aria-label="Danh sách model"></div>
+                </div>
+              </div>
+              <select class="form-select d-none" id="post-model" aria-describedby="post-model-help" tabindex="-1" aria-hidden="true">
                 <option value="">-- Chọn model --</option>
-                <option>iPhone</option><option>Galaxy</option><option>Redmi</option><option>MacBook</option>
-                <option>ThinkPad</option><option>Air Blade</option><option value="Khác">Tự nhập</option>
+                <option value="Khác">Tự nhập</option>
               </select>
               <input type="text" class="form-control mt-2" id="post-model-other" maxlength="100" placeholder="Nhập model" hidden>
+              <div class="form-text" id="post-model-help">Chọn hãng để xem model phù hợp hoặc chọn Tự nhập.</div>
             </div>
           </div>
 
@@ -250,12 +269,12 @@
             <div class="upload-box mb-3" onclick="document.getElementById('image-input').click()">
               <i class="bi bi-cloud-arrow-up text-warning fs-1"></i>
               <h6 class="fw-semibold mt-2 mb-1">Bấm để tải ảnh lên</h6>
-              <span class="text-muted small">Định dạng JPG, PNG, WEBP (Tối đa 5MB mỗi ảnh)</span>
-              <input type="file" id="image-input" multiple accept="image/*" class="d-none" onchange="handleImageSelection(this)">
+              <span class="text-muted small">Định dạng JPG, PNG, WEBP, GIF (Tối đa 5MB mỗi ảnh)</span>
+              <input type="file" id="image-input" multiple accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" class="d-none" onchange="handleImageSelection(this)">
             </div>
             <div id="existing-images-container" class="d-flex flex-wrap gap-2 mb-2"></div>
             <div id="new-images-preview" class="d-flex flex-wrap gap-2"></div>
-            <div id="post-image-error" class="invalid-feedback d-block" hidden>Vui lòng chọn ít nhất một hình ảnh.</div>
+            <div id="post-image-error" class="invalid-feedback d-block" role="alert" tabindex="-1" hidden>Vui lòng chọn ít nhất một hình ảnh.</div>
           </div>
 
           <div class="d-flex justify-content-between pt-3 border-top">
@@ -294,6 +313,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>
-  <script src="/js/post-product.js"></script>
+  <script src="/js/post-product.js?v=5"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
-const { Op, fn, col } = require('sequelize');
+const { Op, fn, col, Transaction } = require('sequelize');
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
+const { getViolationBanThreshold, recordProductViolation } = require('../utils/recordProductViolation');
 
 const getModels = () => initModels(getSequelize());
 
@@ -19,7 +20,11 @@ const getProductsForAdmin = async (req, res) => {
       where.status = status;
     }
     if (q) {
-      where.title = { [Op.like]: `%${q.trim()}%` };
+      where[Op.or] = [
+        { title: { [Op.like]: `%${q.trim()}%` } },
+        { '$seller.username$': { [Op.like]: `%${q.trim()}%` } },
+        { '$seller.full_name$': { [Op.like]: `%${q.trim()}%` } }
+      ];
     }
 
     const offset = (page - 1) * limit;
@@ -27,11 +32,11 @@ const getProductsForAdmin = async (req, res) => {
     const { count, rows } = await Product.findAndCountAll({
       where,
       include: [
-        { model: ProductImage, as: 'images', attributes: ['id', 'image_url', 'is_primary'] },
+        { model: ProductImage, as: 'images', attributes: ['id', 'image_url', 'is_primary'], separate: true, order: [['is_primary', 'DESC'], ['id', 'ASC']] },
         { model: Category, as: 'category', attributes: ['id', 'name'] },
         { model: User, as: 'seller', attributes: ['id', 'username', 'full_name', 'email', 'phone'] }
       ],
-      order: [['created_at', 'DESC']],
+      order: [['created_at', 'DESC'], ['id', 'DESC']],
       limit: parseInt(limit),
       offset: parseInt(offset),
       distinct: true
@@ -43,7 +48,8 @@ const getProductsForAdmin = async (req, res) => {
         total: count,
         page: parseInt(page),
         totalPages: Math.ceil(count / limit),
-        products: rows
+        products: rows,
+        violationBanThreshold: getViolationBanThreshold()
       }
     });
   } catch (error) {
@@ -112,8 +118,8 @@ const getUsers = async (req, res) => {
 
     const { count, rows } = await User.findAndCountAll({
       where,
-      attributes: ['id', 'username', 'email', 'full_name', 'phone', 'avatar', 'role', 'status', 'created_at'],
-      order: [['created_at', 'DESC']],
+      attributes: ['id', 'username', 'email', 'full_name', 'phone', 'avatar', 'role', 'status', 'removed_violations_count', 'created_at'],
+      order: [['created_at', 'DESC'], ['id', 'DESC']],
       limit: parseInt(limit),
       offset: parseInt(offset)
     });
@@ -124,7 +130,8 @@ const getUsers = async (req, res) => {
         total: count,
         page: parseInt(page),
         totalPages: Math.ceil(count / limit),
-        users: rows
+        users: rows,
+        violationBanThreshold: getViolationBanThreshold()
       }
     });
   } catch (error) {
@@ -338,7 +345,8 @@ const getReports = async (req, res) => {
       ],
       order: [['created_at', 'DESC']],
       limit: parseInt(limit),
-      offset: parseInt(offset)
+      offset: parseInt(offset),
+      distinct: true
     });
 
     return res.status(200).json({
@@ -347,7 +355,8 @@ const getReports = async (req, res) => {
         total: count,
         page: parseInt(page),
         totalPages: Math.ceil(count / limit),
-        reports: rows
+        reports: rows,
+        violationBanThreshold: getViolationBanThreshold()
       }
     });
   } catch (error) {
@@ -360,10 +369,17 @@ const processReport = async (req, res) => {
   try {
     const { id } = req.params;
     const { status, admin_note, hide_product } = req.body; // status: 'reviewed', 'resolved', 'dismissed'
-    const { Report, Product } = getModels();
+    const { sequelize, Report, Product, User } = getModels();
 
     if (!['reviewed', 'resolved', 'dismissed'].includes(status)) {
       return res.status(400).json({ success: false, message: 'Trạng thái xử lý không hợp lệ.' });
+    }
+
+    if (hide_product !== undefined && typeof hide_product !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Tùy chọn gỡ sản phẩm phải là true hoặc false.' });
+    }
+    if (hide_product && status !== 'resolved') {
+      return res.status(400).json({ success: false, message: 'Chỉ gỡ sản phẩm sau khi xác nhận báo cáo vi phạm.' });
     }
 
     const report = await Report.findByPk(id, {
@@ -374,25 +390,85 @@ const processReport = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy báo cáo này.' });
     }
 
-    report.status = status;
-    if (admin_note) report.admin_note = admin_note.trim();
-    await report.save();
+    let sanction = null;
+    await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async (transaction) => {
+      report.status = status;
+      if (admin_note) report.admin_note = admin_note.trim();
+      await report.save({ transaction });
 
-    // Nếu chọn ẩn hoặc gỡ sản phẩm khi giải quyết báo cáo
-    if (hide_product && report.product) {
-      report.product.status = 'rejected';
-      report.product.rejection_reason = 'Tin đăng bị gỡ do vi phạm tiêu chuẩn cộng đồng sau khi xác minh báo cáo.';
-      await report.product.save();
+      // Nếu chọn gỡ sản phẩm khi giải quyết báo cáo, tính sản phẩm này là một vi phạm.
+      if (hide_product && report.product) {
+        report.product.status = 'rejected';
+        report.product.rejection_reason = 'Tin đăng bị gỡ do vi phạm tiêu chuẩn cộng đồng sau khi xác minh báo cáo.';
+        await report.product.save({ transaction });
+        sanction = await recordProductViolation({
+          Product,
+          User,
+          productId: report.product.id,
+          userId: report.product.user_id,
+          transaction
+        });
+        report.product.violation_sanctioned = true;
+      }
+    });
+
+    if (sanction?.newlyLocked) {
+      req.app.get('io')?.in(`user_${sanction.userId}`).disconnectSockets(true);
     }
 
     return res.status(200).json({
       success: true,
-      message: 'Xử lý báo cáo thành công!',
-      data: { report }
+      message: sanction?.newlyLocked
+        ? `Đã xử lý báo cáo. Tài khoản người bán tự động bị khóa sau ${sanction.violationCount}/${sanction.threshold} sản phẩm vi phạm bị gỡ.`
+        : 'Xử lý báo cáo thành công!',
+      data: { report, sanction }
     });
   } catch (error) {
     console.error('Lỗi xử lý báo cáo:', error);
     return res.status(500).json({ success: false, message: 'Lỗi khi xử lý báo cáo.', error: error.message });
+  }
+};
+
+// Lấy đầy đủ thông tin hồ sơ và một số tin đăng gần đây để admin xem nhanh.
+const getUserProfile = async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId < 1) {
+      return res.status(400).json({ success: false, message: 'Mã người dùng không hợp lệ.' });
+    }
+    const { User, Product, ProductImage, Category, Report, Comment } = getModels();
+    const user = await User.findByPk(userId, {
+      attributes: ['id', 'username', 'email', 'full_name', 'phone', 'avatar', 'role', 'status', 'removed_violations_count', 'created_at', 'last_active_at']
+    });
+    if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy người dùng.' });
+
+    const [products, productCount, reportCount, commentCount] = await Promise.all([
+      Product.findAll({
+        where: { user_id: userId },
+        include: [
+          { model: ProductImage, as: 'images', attributes: ['id', 'image_url', 'is_primary'], separate: true, order: [['is_primary', 'DESC'], ['id', 'ASC']] },
+          { model: Category, as: 'category', attributes: ['id', 'name'] }
+        ],
+        order: [['created_at', 'DESC']],
+        limit: 6
+      }),
+      Product.count({ where: { user_id: userId } }),
+      Report.count({ where: { reporter_id: userId } }),
+      Comment.count({ where: { user_id: userId } })
+    ]);
+
+    return res.json({
+      success: true,
+      data: {
+        user: user.toJSON(),
+        stats: { products: productCount, reports: reportCount, comments: commentCount },
+        products,
+        violationBanThreshold: getViolationBanThreshold()
+      }
+    });
+  } catch (error) {
+    console.error('Lỗi tải hồ sơ người dùng cho admin:', error);
+    return res.status(500).json({ success: false, message: 'Không thể tải hồ sơ người dùng.', error: error.message });
   }
 };
 
@@ -427,7 +503,7 @@ const getCommentsForAdmin = async (req, res) => {
           model: Product,
           as: 'product',
           attributes: ['id', 'title'],
-          include: [{ model: ProductImage, as: 'images', attributes: ['id', 'image_url', 'is_primary'] }]
+          include: [{ model: ProductImage, as: 'images', attributes: ['id', 'image_url', 'is_primary'], separate: true }]
         }
       ],
       order: [['created_at', 'DESC']],
@@ -563,6 +639,7 @@ const getDashboardStats = async (req, res) => {
 
 module.exports = {
   getProductsForAdmin,
+  getUserProfile,
   reviewProduct,
   getUsers,
   toggleUserStatus,

@@ -64,6 +64,11 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING(255),
         allowNull: true
       },
+      violation_sanctioned: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+      },
       views: {
         type: DataTypes.INTEGER,
         defaultValue: 0

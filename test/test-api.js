@@ -369,6 +369,22 @@ const runTests = async () => {
       '26. Thống kê số lượng người dùng, tin đăng và báo cáo (Dashboard)'
     );
 
+    const reportPaginationImages = await models.ProductImage.bulkCreate([
+      { product_id: otherProduct.id, image_url: '/uploads/products/admin-pagination-1.jpg' },
+      { product_id: otherProduct.id, image_url: '/uploads/products/admin-pagination-2.jpg' }
+    ]);
+    try {
+      const expectedReports = await models.Report.count();
+      const reportPage = await request('GET', '/api/admin/reports?status=all&limit=1', null, adminToken);
+      assert(
+        reportPage.status === 200 && reportPage.data.data.total === expectedReports &&
+        reportPage.data.data.totalPages === expectedReports && reportPage.data.data.reports.length === 1,
+        'Báo cáo Admin đếm đúng tổng và số trang khi tin đăng có nhiều ảnh'
+      );
+    } finally {
+      await models.ProductImage.destroy({ where: { id: reportPaginationImages.map(image => image.id) } });
+    }
+
     // Duyệt tin đăng
     const reviewRes = await request('PATCH', `/api/admin/products/${createdProductId}/review`, {
       action: 'approve'
@@ -378,6 +394,38 @@ const runTests = async () => {
     // Quản lý người dùng & Khóa tài khoản
     const usersAdminRes = await request('GET', '/api/admin/users', null, adminToken);
     assert(usersAdminRes.status === 200 && usersAdminRes.data.data.users.length > 0, '28. Quản lý danh sách người dùng (Admin)');
+
+    const userProfileUrl = `/api/admin/users/${memberUser.id}/profile`;
+    const userProfileRes = await request('GET', userProfileUrl, null, adminToken);
+    const adminProfileData = userProfileRes.data.data;
+    assert(
+      userProfileRes.status === 200 && adminProfileData.user.id === memberUser.id &&
+      adminProfileData.user.email === memberUser.email && adminProfileData.user.last_active_at &&
+      !('password' in adminProfileData.user) && !('google_id' in adminProfileData.user) &&
+      adminProfileData.stats.products === await models.Product.count({ where: { user_id: memberUser.id } }) &&
+      adminProfileData.products.some(product => product.id === createdProductId && product.images.length === 2),
+      'Popup hồ sơ Admin trả đúng thông tin liên hệ, thống kê và sản phẩm của người dùng'
+    );
+    const guestUserProfile = await request('GET', userProfileUrl);
+    const memberUserProfile = await request('GET', userProfileUrl, null, memberToken);
+    assert(
+      guestUserProfile.status === 401 && memberUserProfile.status === 403,
+      'Chỉ quản trị viên được xem thông tin hồ sơ chi tiết trong Admin'
+    );
+    const missingUserProfile = await request('GET', '/api/admin/users/2147483647/profile', null, adminToken);
+    const invalidUserProfile = await request('GET', '/api/admin/users/not-a-user/profile', null, adminToken);
+    assert(
+      missingUserProfile.status === 404 && invalidUserProfile.status === 400,
+      'Hồ sơ Admin xử lý đúng người dùng không tồn tại và mã không hợp lệ'
+    );
+    const productsBySeller = await request('GET', `/api/admin/products?status=all&q=${encodeURIComponent(memberUser.username)}&limit=1`, null, adminToken);
+    assert(
+      productsBySeller.status === 200 && productsBySeller.data.data.total === adminProfileData.stats.products &&
+      productsBySeller.data.data.products.length === 1 &&
+      productsBySeller.data.data.products[0].seller.id === memberUser.id &&
+      productsBySeller.data.data.products[0].images.length === 2,
+      'Quản lý sản phẩm tìm theo người đăng và phân trang chính xác với tin nhiều ảnh'
+    );
 
     const lockUserRes = await request('PATCH', `/api/admin/users/${memberUser.id}/status`, {
       status: 'locked'
@@ -482,6 +530,34 @@ const runTests = async () => {
       adminCommentsRes.status === 200 && adminCommentsRes.data.data.comments.some(c => c.id === newCommentId),
       '42. Admin xem danh sách bình luận chờ duyệt'
     );
+
+    const paginationQuery = `admin_pagination_${Date.now()}`;
+    const paginationComments = await models.Comment.bulkCreate([0, 1, 2].map(index => ({
+      product_id: createdProductId,
+      user_id: memberUser.id,
+      content: `${paginationQuery} ${index}`,
+      status: 'PENDING',
+      createdAt: new Date(Date.now() + index * 1000)
+    })));
+    try {
+      const commentPageOne = await request('GET', `/api/admin/comments?status=all&q=${paginationQuery}&limit=2&page=1`, null, adminToken);
+      const commentPageTwo = await request('GET', `/api/admin/comments?status=all&q=${paginationQuery}&limit=2&page=2`, null, adminToken);
+      const firstPageComments = commentPageOne.data.data.comments;
+      const secondPageComments = commentPageTwo.data.data.comments;
+      assert(
+        commentPageOne.status === 200 && commentPageOne.data.data.total === 3 &&
+        commentPageOne.data.data.totalPages === 2 && firstPageComments.length === 2 &&
+        firstPageComments.every(comment => comment.product.images.length === 2),
+        'Bình luận Admin trả đủ số dòng mỗi trang và đầy đủ ảnh sản phẩm'
+      );
+      assert(
+        commentPageTwo.status === 200 && secondPageComments.length === 1 &&
+        !firstPageComments.some(comment => comment.id === secondPageComments[0].id),
+        'Phân trang bình luận Admin không lặp hoặc bỏ sót bình luận của tin nhiều ảnh'
+      );
+    } finally {
+      await models.Comment.destroy({ where: { id: paginationComments.map(comment => comment.id) } });
+    }
 
     const approveCommentRes = await request('PATCH', `/api/admin/comments/${newCommentId}/review`, {
       action: 'approve'

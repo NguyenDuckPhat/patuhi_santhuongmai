@@ -69,6 +69,11 @@ module.exports = (sequelize) => {
       status: {
         type: DataTypes.ENUM('active', 'locked'),
         defaultValue: 'active'
+      },
+      removed_violations_count: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0
       }
     },
     {

@@ -69,6 +69,8 @@ async function loadProductDetail(id) {
 
     // Đợi auth để quyết định nút đặt hàng thật hay đơn tạm (tránh race với main.js).
     const viewer = await PatuhiApp.checkAuth();
+    const isOwner = Boolean(product.is_owner) || Boolean(viewer && Number(viewer.id) === Number(product.user_id));
+    document.getElementById('report-action').hidden = isOwner;
 
     // Render UI Elements
     document.title = `${product.title} — Patuhi`;
@@ -123,11 +125,11 @@ async function loadProductDetail(id) {
 
     // Seller Info
     renderSeller(product);
-    document.getElementById('comment-rating-row').hidden = product.is_owner || product.status !== 'approved';
+    document.getElementById('comment-rating-row').hidden = isOwner || product.status !== 'approved';
 
     // Action Buttons (Chat & Edit)
     const actionContainer = document.getElementById('detail-action-buttons');
-    if (product.is_owner) {
+    if (isOwner) {
       actionContainer.innerHTML = `
         <a href="/post?edit=${product.id}" class="btn btn-warning text-dark fw-bold py-2 rounded-pill">
           <i class="bi bi-pencil-square me-1"></i> Chỉnh sửa tin đăng này
@@ -783,6 +785,10 @@ async function submitPriceOffer(event) {
 
 async function submitReport(event) {
   event.preventDefault();
+  if (currentProduct?.is_owner || (PatuhiApp.currentUser && Number(PatuhiApp.currentUser.id) === Number(currentProduct?.user_id))) {
+    PatuhiApp.showToast('Bạn không thể báo cáo tin đăng của chính mình.', 'warning');
+    return;
+  }
   if (!PatuhiApp.currentUser) {
     PatuhiApp.showToast('Vui lòng đăng nhập để gửi báo cáo vi phạm!', 'warning');
     return;

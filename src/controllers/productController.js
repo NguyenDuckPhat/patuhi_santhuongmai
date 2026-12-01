@@ -1,8 +1,9 @@
-const { Op } = require('sequelize');
+const { Op, Transaction } = require('sequelize');
 const fs = require('fs');
 const path = require('path');
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
+const { recordProductViolation } = require('../utils/recordProductViolation');
 
 const getModels = () => initModels(getSequelize());
 
@@ -420,7 +421,7 @@ const updateProduct = async (req, res) => {
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const { Product, ProductImage } = getModels();
+    const { sequelize, Product, ProductImage, Report, User } = getModels();
 
     const product = await Product.findByPk(id, {
       include: [{ model: ProductImage, as: 'images' }]
@@ -441,25 +442,56 @@ const deleteProduct = async (req, res) => {
       });
     }
 
-    // Xóa các file ảnh vật lý trên ổ cứng
-    if (product.images && product.images.length > 0) {
-      for (const img of product.images) {
-        const filePath = path.join(__dirname, '../../public', img.image_url);
-        if (fs.existsSync(filePath)) {
-          try {
-            fs.unlinkSync(filePath);
-          } catch (e) {
-            console.error('Lỗi khi xóa file ảnh:', e.message);
-          }
+    let sanction = null;
+    await sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async (transaction) => {
+      const productToDelete = await Product.findByPk(id, { transaction });
+      if (!productToDelete) return;
+
+      // Chỉ việc admin xóa một tin đã có báo cáo mới tính là một lần vi phạm.
+      if (req.user.role === 'admin') {
+        const reportCount = await Report.count({
+          where: {
+            product_id: productToDelete.id,
+            status: { [Op.in]: ['pending', 'reviewed', 'resolved'] }
+          },
+          transaction
+        });
+        if (reportCount > 0) {
+          sanction = await recordProductViolation({
+            Product,
+            User,
+            productId: productToDelete.id,
+            userId: productToDelete.user_id,
+            transaction
+          });
+        }
+      }
+
+      await productToDelete.destroy({ transaction });
+    });
+
+    // Xóa ảnh sau khi giao dịch DB thành công để tránh mất file nếu xóa bản ghi thất bại.
+    for (const img of product.images || []) {
+      const filePath = path.join(__dirname, '../../public', img.image_url);
+      if (fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch (e) {
+          console.error('Lỗi khi xóa file ảnh:', e.message);
         }
       }
     }
 
-    await product.destroy();
+    if (sanction?.newlyLocked) {
+      req.app.get('io')?.in(`user_${sanction.userId}`).disconnectSockets(true);
+    }
 
     return res.status(200).json({
       success: true,
-      message: 'Xóa tin đăng thành công!'
+      message: sanction?.newlyLocked
+        ? `Đã xóa tin đăng. Tài khoản người bán tự động bị khóa sau ${sanction.violationCount}/${sanction.threshold} sản phẩm vi phạm bị gỡ.`
+        : 'Xóa tin đăng thành công!',
+      data: { sanction }
     });
   } catch (error) {
     console.error('Lỗi xóa tin đăng:', error);

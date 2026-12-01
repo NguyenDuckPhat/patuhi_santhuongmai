@@ -4,10 +4,13 @@ const ensureProductMetadataColumns = async (sequelize) => {
   const queryInterface = sequelize.getQueryInterface();
   const columns = await queryInterface.describeTable('products');
 
-  for (const [name, type] of [['brand', DataTypes.STRING(100)], ['product_model', DataTypes.STRING(100)], ['condition_detail', DataTypes.STRING(100)]]) {
-    if (!columns[name]) {
-      await queryInterface.addColumn('products', name, { type, allowNull: true });
-    }
+  for (const [name, definition] of [
+    ['brand', { type: DataTypes.STRING(100), allowNull: true }],
+    ['product_model', { type: DataTypes.STRING(100), allowNull: true }],
+    ['condition_detail', { type: DataTypes.STRING(100), allowNull: true }],
+    ['violation_sanctioned', { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }]
+  ]) {
+    if (!columns[name]) await queryInterface.addColumn('products', name, definition);
   }
 
   if (sequelize.getDialect() === 'mysql' && !String(columns.condition?.type || '').includes('other')) {

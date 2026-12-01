@@ -44,8 +44,23 @@ Hệ thống Website & RESTful API hoàn chỉnh xây dựng bằng **Node.js, E
 33. ✅ **Thống kê tin đăng**: Thống kê tổng số tin, tin chờ duyệt, tin đã duyệt, tin đã bán, tin bị từ chối, và tin theo từng danh mục.
 34. ✅ **Thống kê báo cáo**: Tổng số báo cáo, báo cáo chờ xử lý, báo cáo đã giải quyết, báo cáo đã bác bỏ.
 35. ✅ **Kiểm thử API và giao diện**: 
-    - File kiểm thử tự động `test/test-api.js` chạy qua toàn bộ 34 trường hợp kiểm thử (Pass 34/34 test cases).
+    - Bộ kiểm thử tự động `test/test-api.js` và `test/test-product-violations.js` kiểm tra các API và luồng tự động khóa tài khoản vi phạm.
     - Giao diện web hoàn chỉnh, trực quan, chạy trực tiếp tại `http://localhost:3000`.
+36. ✅ **Tự động khóa tài khoản vi phạm**: Khi admin gỡ/xóa đủ số sản phẩm đã bị báo cáo, hệ thống cộng dồn số lần vi phạm và khóa tài khoản tự động. Mặc định ngưỡng là 5 sản phẩm, có thể đổi bằng `PRODUCT_VIOLATION_BAN_THRESHOLD`.
+
+### Tự động khóa người bán vi phạm
+
+- Mặc định khóa tài khoản khi có **5 sản phẩm khác nhau** bị admin gỡ trong phần xử lý báo cáo (`resolved` + `hide_product: true`) hoặc xóa khi còn báo cáo chưa bị bác bỏ.
+- Mỗi sản phẩm chỉ tính một lần, kể cả khi có nhiều báo cáo hoặc đã gỡ rồi mới xóa. Người bán tự xóa tin, admin xóa tin không có báo cáo, hoặc báo cáo bị bác bỏ không cộng vi phạm.
+- Số vi phạm được lưu trên tài khoản, vẫn giữ sau khi xóa sản phẩm. Bộ đếm bắt đầu từ các lần xử lý mới sau khi bật chức năng; lịch sử tin đã xóa trước đó không thể khôi phục để tính lại.
+- Tài khoản bị khóa không thể đăng nhập hoặc dùng API yêu cầu đăng nhập; kết nối chat hiện tại cũng bị ngắt. Admin có thể mở khóa thủ công, bộ đếm vẫn được giữ và vi phạm mới sẽ khóa lại tài khoản. Tài khoản quản trị viên được xử lý thủ công, không áp dụng khóa tự động.
+- Danh sách người dùng và hồ sơ trong trang quản trị hiển thị số vi phạm/ngưỡng khóa. Thông báo xử lý cho biết khi người bán vừa bị tự động khóa.
+
+Để dùng ngưỡng 10 sản phẩm, thêm dòng sau vào `.env` rồi khởi động lại máy chủ. Các cột dữ liệu cần thiết được bổ sung tự động khi khởi động:
+
+```dotenv
+PRODUCT_VIOLATION_BAN_THRESHOLD=10
+```
 
 ---
 
@@ -96,4 +111,8 @@ Chạy lệnh kiểm thử tích hợp toàn bộ API và phân quyền:
 npm test
 ```
 
-Kết quả: Toàn bộ 34 kịch bản kiểm thử API đều vượt qua thành công!
+Bộ kiểm thử bao gồm các API hiện có và luồng tự động khóa người bán vi phạm. Có thể chạy riêng kiểm thử ngưỡng khóa, chống tính trùng, phiên đăng nhập/chat và nâng cấp dữ liệu bằng:
+
+```bash
+npm run test:moderation
+```
