@@ -7,8 +7,17 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node src/utils/seedData.js",
-    "test": "node test/test-api.js && node --test test/test-product-violations.js",
-    "test:moderation": "node --test test/test-product-violations.js"
+    "migrate:membership": "node scripts/migrate-membership.js",
+    "test": "node test/test-api.js && node --test test/test-product-violations.js test/test-services.js test/test-comments.js test/test-product-updates.js test/test-product-media.js test/test-notifications.js test/test-admin-date-filter.js test/test-product-availability.js",
+    "test:moderation": "node --test test/test-product-violations.js",
+    "test:services": "node --test test/test-services.js",
+    "test:comments": "node --test test/test-comments.js",
+    "test:product-updates": "node --test test/test-product-updates.js",
+    "test:product-media": "node --test test/test-product-media.js",
+    "test:notifications": "node --test test/test-notifications.js",
+    "test:admin-dates": "node --test test/test-admin-date-filter.js",
+    "test:availability": "node --test test/test-product-availability.js",
+    "test:ai-chat": "node --test test/test-ai-chat.js"
   },
   "keywords": [
     "express",

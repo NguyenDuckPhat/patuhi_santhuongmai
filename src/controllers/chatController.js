@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
+const { getVisibleProductWhere } = require('../utils/productVisibility');
 
 const getModels = () => initModels(getSequelize());
 
@@ -19,6 +20,8 @@ const getConversations = async (req, res) => {
           model: Product,
           as: 'product',
           attributes: ['id', 'title', 'price', 'status'],
+          where: getVisibleProductWhere(req.user),
+          required: false,
           include: [
             {
               model: ProductImage,
@@ -227,6 +230,8 @@ const getMessages = async (req, res) => {
           model: Product,
           as: 'product',
           attributes: ['id', 'title', 'price', 'status'],
+          where: getVisibleProductWhere(req.user),
+          required: false,
           include: [{ model: ProductImage, as: 'images', attributes: ['image_url'] }]
         },
         { model: User, as: 'buyer', attributes: ['id', 'username', 'full_name', 'avatar'] },
@@ -338,15 +343,17 @@ const sendMessage = async (req, res) => {
       });
     }
 
-    const newMessage = await Message.create({
+  const isVideo = req.file?.mimetype?.startsWith('video/');
+  const mediaLabel = isVideo ? '[Video]' : '[Hình ảnh]';
+  const newMessage = await Message.create({
       conversation_id: parseInt(conversationId),
       sender_id: userId,
-      content: content && content.trim() ? content.trim() : '[Hình ảnh]',
+    content: content && content.trim() ? content.trim() : mediaLabel,
       image_url: req.file ? `/uploads/chats/${req.file.filename}` : null
     });
 
     // Cập nhật last_message của cuộc hội thoại
-    conversation.last_message = content && content.trim() ? content.trim() : '[Hình ảnh]';
+  conversation.last_message = content && content.trim() ? content.trim() : mediaLabel;
     conversation.last_message_at = new Date();
     await conversation.save();
 

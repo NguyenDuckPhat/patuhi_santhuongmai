@@ -9,6 +9,8 @@
   <!-- Bootstrap Icons -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/product-feed-tabs.css">
+  <link rel="stylesheet" href="/css/product-listing-card.css">
 </head>
 <body>
   <!-- Header / Navigation -->
@@ -290,8 +292,35 @@
     </div>
 
     <!-- Filter & Sort Bar -->
-    <div class="card border-0 shadow-sm rounded-4 p-3 mb-4 bg-white">
-      <div class="row g-3 align-items-center">
+        <div class="card border-0 shadow-sm rounded-4 p-3 mb-4 bg-white">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" id="location-filter-toggle" class="location-filter-toggle" aria-expanded="false" onclick="toggleLocationFilter()">
+              <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Khu vực
+            </button>
+            <span class="small text-muted">Lọc sản phẩm theo tỉnh/thành và quận/huyện</span>
+          </div>
+          <div id="location-filter-panel" class="location-filter-panel" hidden>
+            <div class="location-filter-title"><i class="bi bi-geo-alt" aria-hidden="true"></i> Chọn khu vực</div>
+            <div class="location-filter-fields">
+              <div class="location-filter-field">
+                <label for="search-city">Tỉnh/thành phố</label>
+                <select id="search-city" class="form-select" onchange="loadDistricts()">
+                  <option value="">Tỉnh/thành</option>
+                </select>
+              </div>
+              <div class="location-filter-field">
+                <label for="search-district">Quận/huyện</label>
+                <select id="search-district" class="form-select search-district-select" disabled onchange="applyLocationFilter()">
+                  <option value="">Quận/huyện</option>
+                </select>
+              </div>
+            </div>
+            <div class="location-filter-actions">
+              <button type="button" class="btn btn-light" onclick="resetLocationFilter()">Xóa khu vực</button>
+              <button type="button" class="btn btn-warning text-dark" onclick="applyLocationFilter()">Áp dụng</button>
+            </div>
+          </div>
+          <div class="row g-3 align-items-center">
         <div class="col-md-3">
           <label class="form-label small text-muted mb-1">Danh mục</label>
           <select id="filter-category" class="form-select" onchange="applyFilters()">
@@ -333,7 +362,8 @@
     </div>
 
     <!-- Product Grid Section -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
+        <product-feed-tabs class="mb-3"></product-feed-tabs>
+        <div class="d-flex justify-content-between align-items-center mb-3" id="product-feed-panel">
       <h5 class="fw-bold mb-0" id="section-title">
         <i class="bi bi-fire text-danger me-2"></i>Tin đăng mới nhất
       </h5>
@@ -432,9 +462,9 @@
               <li><a href="/"><i class="bi bi-chevron-right"></i> Trang chủ</a></li>
               <li><a href="/#categories-grid"><i class="bi bi-chevron-right"></i> Danh mục sản phẩm</a></li>
               <li><a href="/post"><i class="bi bi-chevron-right"></i> Đăng tin mua bán</a></li>
+              <li><a href="/membership"><i class="bi bi-chevron-right"></i> Dịch vụ quảng cáo & hội viên</a></li>
               <li><a href="/my-reports"><i class="bi bi-chevron-right"></i> Báo cáo vi phạm</a></li>
               <li><a href="/profile"><i class="bi bi-chevron-right"></i> Tài khoản của tôi</a></li>
-              <li><a href="/profile?tab=buy-orders"><i class="bi bi-chevron-right"></i> Đơn hàng của tôi</a></li>
             </ul>
           </div>
 
@@ -491,6 +521,8 @@
   <!-- Scripts -->
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>
+  <script src="/js/product-feed-tabs.js"></script>
+  <script src="/js/product-listing-card.js"></script>
   <script src="/js/products.js"></script>
 </body>
 </html>

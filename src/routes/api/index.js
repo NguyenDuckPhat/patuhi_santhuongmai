@@ -10,6 +10,12 @@ const chatRoutes = require('./chat.routes');
 const reportRoutes = require('./report.routes');
 const adminRoutes = require('./admin.routes');
 const orderRoutes = require('./order.routes');
+const promotionRoutes = require('./promotion.routes');
+const notificationRoutes = require('./notification.routes');
+const membershipRoutes = require('./membership.routes');
+const paymentRoutes = require('./payment.routes');
+const aiRoutes = require('./ai.routes');
+const serviceController = require('../../controllers/paymentController');
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
@@ -20,6 +26,12 @@ router.use('/chat', chatRoutes);
 router.use('/reports', reportRoutes);
 router.use('/admin', adminRoutes);
 router.use('/orders', orderRoutes);
+router.use('/promotions', promotionRoutes);
+router.use('/notifications', notificationRoutes);
+router.use('/membership', membershipRoutes);
+router.use('/payments', paymentRoutes);
+router.use('/ai', aiRoutes);
+router.get('/services', serviceController.getServices);
 
 // Thông tin API & Healthcheck
 router.get('/health', (req, res) => {

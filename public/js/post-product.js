@@ -1,4 +1,8 @@
 let editProductId = null;
+const isAdminEditPopup = window.parent !== window && new URLSearchParams(window.location.search).get('admin_popup') === '1';
+function notifyAdminEditor(type, values = {}) {
+  if (isAdminEditPopup) window.parent.postMessage({ type, ...values }, window.location.origin);
+}
 let selectedFiles = [];
 let removedImageIds = [];
 let currentPostStep = 1;
@@ -8,10 +12,18 @@ let postDraftImageKey = null;
 let postDraftReady = false;
 let postDraftDatabasePromise = null;
 let postDraftImageWarningShown = false;
+const postOptionalGroups = {
+  defects: ['defect_details'], accessories: ['accessories'],
+  delivery: ['delivery_method', 'delivery_details'], returns: ['return_policy']
+};
 const postDraftFieldIds = [
   'post-category', 'post-category-other', 'post-title', 'post-brand', 'post-brand-other',
   'post-model', 'post-model-other', 'post-condition', 'post-condition-other',
-  'post-price', 'post-phone', 'post-location', 'post-description'
+  'post-price', 'post-phone', 'post-location', 'post-description',
+  'post-has-warranty', 'post-warranty-duration', 'post-warranty-policy',
+  'post-defect-details', 'post-accessories', 'post-delivery-method',
+  'post-delivery-details', 'post-return-policy', 'post-is-negotiable',
+  ...Object.keys(postOptionalGroups).map(group => `post-enable-${group}`)
 ];
 const phoneModelsByBrand = {
   Apple: [
@@ -68,6 +80,12 @@ const phoneModelsByBrand = {
 };
 const phoneBrandOptions = Object.keys(phoneModelsByBrand);
 const postFieldValidationMessages = {
+  'post-defect-details': 'Lỗi và lịch sử sửa chữa tối đa 1.000 ký tự.',
+  'post-accessories': 'Phụ kiện đi kèm tối đa 500 ký tự.',
+  'post-delivery-details': 'Chi tiết giao nhận tối đa 500 ký tự.',
+  'post-return-policy': 'Chính sách kiểm tra và đổi trả tối đa 1.000 ký tự.',
+  'post-warranty-duration': 'Vui lòng nhập thời hạn bảo hành, tối đa 100 ký tự.',
+  'post-warranty-policy': 'Vui lòng nhập đơn vị và điều kiện bảo hành, tối đa 1.000 ký tự.',
   'post-category': 'Vui lòng chọn danh mục sản phẩm.',
   'post-category-other': 'Tên danh mục khác phải từ 1 đến 100 ký tự.',
   'post-title': 'Tiêu đề tin đăng từ 5 đến 200 ký tự.',
@@ -75,14 +93,19 @@ const postFieldValidationMessages = {
   'post-model-other': 'Vui lòng nhập model (tối đa 100 ký tự).',
   'post-condition': 'Vui lòng chọn tình trạng sản phẩm.',
   'post-condition-other': 'Vui lòng nhập tình trạng sản phẩm (tối đa 100 ký tự).',
-  'post-price': 'Giá sản phẩm phải là số không âm.',
+  'post-price': 'Giá bán phải là số hợp lệ và không được âm.',
   'post-description': 'Mô tả sản phẩm phải có ít nhất 10 ký tự.',
   'post-location': 'Địa chỉ/Khu vực không được để trống.'
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
+  for (const group of Object.keys(postOptionalGroups)) {
+    document.getElementById(`post-enable-${group}`).addEventListener('change', togglePostOptionalFields);
+  }
+  togglePostOptionalFields();
+  document.getElementById('post-has-warranty').addEventListener('change', togglePostWarranty);
+  togglePostWarranty();
   const form = document.getElementById('post-product-form');
-  form.inert = true;
   // Kiểm tra đăng nhập
   const user = await PatuhiApp.checkAuth();
   if (!user) {
@@ -115,11 +138,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupPostSearchableSelect('brand');
   setupPostSearchableSelect('model');
   document.getElementById('post-condition').addEventListener('change', toggleOtherConditionField);
+  setupLocationSuggestions();
   updateBrandModelOptions();
 
   // Kiểm tra xem có đang ở chế độ sửa tin không
   const urlParams = new URLSearchParams(window.location.search);
   const editId = urlParams.get('edit');
+  if (editId && user.role !== 'admin') {
+    const notice = document.getElementById('post-review-notice');
+    notice.textContent = 'Sau khi gửi cập nhật, tin đăng sẽ chuyển sang Chờ duyệt và tạm ngừng hiển thị công khai. Nội dung mới chỉ được công khai sau khi Quản trị viên duyệt.';
+    notice.hidden = false;
+  }
   postDraftKey = `patuhi:post-draft:${user.id}:${editId || 'new'}`;
   postDraftImageKey = `${postDraftKey}:${Date.now()}:${Math.random().toString(36).slice(2)}`;
   if (editId) {
@@ -133,13 +162,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   const draft = await restorePostDraft();
   postDraftReady = true;
-  form.inert = false;
   form.addEventListener('input', handlePostFieldChange);
   form.addEventListener('change', handlePostFieldChange);
   window.addEventListener('pagehide', savePostDraft);
   document.getElementById('btn-cancel-post').addEventListener('click', async (event) => {
     event.preventDefault();
     await clearPostDraft();
+    if (isAdminEditPopup) {
+      notifyAdminEditor('admin-product-edit-cancel');
+      return;
+    }
     window.location.href = '/';
   });
   updatePostStepIndicators();
@@ -148,13 +180,101 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 });
 
+async function setupLocationSuggestions() {
+  const input = document.getElementById('post-location');
+  const list = document.getElementById('post-location-suggestions');
+  const status = document.getElementById('post-location-status');
+  if (!input || !list || !status) return;
+
+  let timer;
+  let controller;
+  let skipNextSearch = false;
+  const hide = () => {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  };
+  const search = async () => {
+    const query = input.value.trim();
+    if (query.length < 3) {
+      hide();
+      status.textContent = 'Nhập ít nhất 3 ký tự để xem gợi ý từ bản đồ.';
+      return;
+    }
+    controller?.abort();
+    controller = new AbortController();
+    status.textContent = 'Đang tìm địa điểm...';
+    try {
+      const params = new URLSearchParams({ q: query, format: 'jsonv2', addressdetails: '1', limit: '6', countrycodes: 'vn' });
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('Location search failed');
+      const places = await response.json();
+      list.replaceChildren();
+      places.forEach(place => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.setAttribute('role', 'option');
+        option.textContent = place.display_name;
+        option.addEventListener('click', () => {
+          input.value = place.display_name;
+          skipNextSearch = true;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          status.textContent = 'Đã chọn địa điểm từ bản đồ.';
+          hide();
+        });
+        list.appendChild(option);
+      });
+      list.hidden = !places.length;
+      input.setAttribute('aria-expanded', String(Boolean(places.length)));
+       status.textContent = places.length ? 'Chọn đúng địa điểm trong danh sách gợi ý.' : 'Không tìm thấy. Bạn có thể nhập khu vực thủ công.';
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      hide();
+      status.textContent = 'Không tải được gợi ý bản đồ. Bạn vẫn có thể nhập địa điểm thủ công.';
+    }
+  };
+
+  input.addEventListener('input', () => {
+    // Xóa lỗi required ngay khi người dùng bắt đầu nhập địa chỉ.
+    // Nếu không, customValidity cũ có thể làm trình duyệt hiện dấu chấm than dù ô đã có dữ liệu.
+    setPostFieldError(input, '');
+    clearTimeout(timer);
+    if (skipNextSearch) {
+      skipNextSearch = false;
+      return;
+    }
+    timer = setTimeout(search, 400);
+  });
+  input.addEventListener('focus', () => { if (list.childElementCount) list.hidden = false; });
+  document.addEventListener('click', event => {
+    if (!input.parentElement.contains(event.target)) hide();
+  });
+}
+
+function loadGooglePlaces(apiKey) {
+  if (window.google?.maps?.places) return Promise.resolve();
+  if (window.patuhiGooglePlacesPromise) return window.patuhiGooglePlacesPromise;
+  window.patuhiGooglePlacesPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&language=vi&region=VN`;
+    script.async = true;
+    script.defer = true;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+  return window.patuhiGooglePlacesPromise;
+}
+
 // Nội dung lưu theo tab; IndexedDB giữ nguyên file ảnh mà không bị giới hạn dung lượng sessionStorage.
 function savePostDraft() {
   if (!postDraftReady) return;
   try {
     sessionStorage.setItem(postDraftKey, JSON.stringify({
       step: currentPostStep,
-      fields: Object.fromEntries(postDraftFieldIds.map((id) => [id, document.getElementById(id).value])),
+      fields: Object.fromEntries(postDraftFieldIds.map(id => {
+        const field = document.getElementById(id);
+        return [id, field.type === 'checkbox' ? field.checked : field.value];
+      })),
       removedImageIds,
       imageKey: postDraftImageKey,
       scrollY: window.scrollY
@@ -214,6 +334,10 @@ async function restorePostDraft() {
   const productFieldIds = ['post-brand', 'post-brand-other', 'post-model', 'post-model-other'];
   postDraftFieldIds.forEach((id) => {
     if (productFieldIds.includes(id)) return;
+    if (document.getElementById(id).type === 'checkbox') {
+      if (typeof draft.fields[id] === 'boolean') document.getElementById(id).checked = draft.fields[id];
+      return;
+    }
     if (typeof draft.fields[id] === 'string') document.getElementById(id).value = draft.fields[id];
   });
   for (const field of ['brand', 'model']) {
@@ -226,7 +350,14 @@ async function restorePostDraft() {
     }
   }
   toggleOtherConditionField();
+  togglePostWarranty();
   removedImageIds = Array.isArray(draft.removedImageIds) ? draft.removedImageIds : [];
+  for (const [group, fields] of Object.entries(postOptionalGroups)) {
+    if (typeof draft.fields[`post-enable-${group}`] !== 'boolean') {
+      document.getElementById(`post-enable-${group}`).checked = fields.some(field => document.getElementById(`post-${field.replaceAll('_', '-')}`).value.trim());
+    }
+  }
+  togglePostOptionalFields();
   removedImageIds.forEach((id) => document.getElementById(`exist-img-${id}`)?.remove());
 
   if (typeof draft.imageKey === 'string') {
@@ -432,13 +563,43 @@ function validatePostField(field) {
     const tooLong = field.maxLength >= 0 && length > field.maxLength;
     if ((field.required && !value) || (value && (tooShort || tooLong)) || !field.checkValidity()) {
       message = postFieldValidationMessages[field.id] || field.validationMessage;
-      if (field.id === 'post-price' && field.validity.stepMismatch && !field.validity.rangeUnderflow) {
-        message = 'Giá bán phải là bội số của 1.000 VNĐ.';
+      if (field.id === 'post-price' && field.validity.rangeUnderflow) {
+        message = 'Giá bán không được âm.';
       }
     }
   }
   setPostFieldError(field, message);
   return !message;
+}
+
+function togglePostOptionalFields() {
+  for (const [group, fields] of Object.entries(postOptionalGroups)) {
+    const checkbox = document.getElementById(`post-enable-${group}`);
+    document.getElementById(`post-${group}-fields`).hidden = !checkbox.checked;
+    checkbox.setAttribute('aria-expanded', String(checkbox.checked));
+    for (const field of fields) {
+      const input = document.getElementById(`post-${field.replaceAll('_', '-')}`);
+      input.disabled = !checkbox.checked;
+      if (!checkbox.checked) setPostFieldError(input, '');
+    }
+  }
+}
+
+function getPostOptionalValue(field) {
+  const input = document.getElementById(`post-${field.replaceAll('_', '-')}`);
+  return input.disabled ? '' : input.value.trim();
+}
+
+function togglePostWarranty() {
+  const checkbox = document.getElementById('post-has-warranty');
+  document.getElementById('post-warranty-fields').hidden = !checkbox.checked;
+  checkbox.setAttribute('aria-expanded', String(checkbox.checked));
+  for (const id of ['post-warranty-duration', 'post-warranty-policy']) {
+    const field = document.getElementById(id);
+    field.disabled = !checkbox.checked;
+    field.required = checkbox.checked;
+    if (!checkbox.checked) setPostFieldError(field, '');
+  }
 }
 
 function handlePostFieldChange(event) {
@@ -463,10 +624,28 @@ function setPostImageError(message) {
   feedback.hidden = !message;
 }
 
+function isPostVideo(value) {
+  return /\.(mp4|webm|mov)(?:[?#]|$)/i.test(typeof value === 'string' ? value : value.name);
+}
+
+function createPostMediaPreview(src, video, className = '') {
+  const media = document.createElement(video ? 'video' : 'img');
+  media.className = className;
+  media.src = src;
+  if (video) {
+    media.controls = true;
+    media.preload = 'metadata';
+    media.playsInline = true;
+    media.setAttribute('aria-label', 'Video sản phẩm');
+  } else media.alt = 'Ảnh sản phẩm';
+  return media;
+}
+
 function getPostImageFileError(file) {
   const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
   const mimeByExtension = {
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif'
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime'
   };
   const expectedMime = mimeByExtension[extension];
   const acceptedMimeAliases = {
@@ -475,10 +654,11 @@ function getPostImageFileError(file) {
   };
   const fileMime = file.type.toLowerCase();
   if (!expectedMime || (fileMime && fileMime !== expectedMime && !acceptedMimeAliases[extension]?.includes(fileMime))) {
-    return `Ảnh "${file.name}" phải có định dạng JPG, JPEG, PNG, WEBP hoặc GIF.`;
+    return `File "${file.name}" phải là ảnh JPG, PNG, WEBP, GIF hoặc video MP4, WEBM, MOV.`;
   }
-  if (file.size > 5 * 1024 * 1024) {
-    return `Ảnh "${file.name}" vượt quá dung lượng tối đa 5 MB.`;
+  const limit = isPostVideo(file) ? 50 : 5;
+  if (file.size > limit * 1024 * 1024) {
+    return `File "${file.name}" vượt quá dung lượng tối đa ${limit} MB.`;
   }
   return '';
 }
@@ -486,7 +666,8 @@ function getPostImageFileError(file) {
 function normalizePostImageFile(file) {
   const extension = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
   const mimeByExtension = {
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif'
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+    mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime'
   };
   const normalizedMime = mimeByExtension[extension];
   if (!normalizedMime || file.type === normalizedMime) return file;
@@ -494,10 +675,12 @@ function normalizePostImageFile(file) {
 }
 
 function validatePostImages() {
-  const count = document.querySelectorAll('#existing-images-container img').length + selectedFiles.length;
+  const count = document.querySelectorAll('#existing-images-container img').length + selectedFiles.filter(file => !isPostVideo(file)).length;
+  const videos = document.querySelectorAll('#existing-images-container video').length + selectedFiles.filter(isPostVideo).length;
   const message = count === 0 ? postImageSelectionError || 'Vui lòng chọn ít nhất một hình ảnh.'
     : count > 5 ? 'Bạn chỉ được tải lên tối đa 5 hình ảnh!'
-      : selectedFiles.map(getPostImageFileError).find(Boolean) || '';
+      : videos > 2 ? 'Bạn chỉ được tải lên tối đa 2 video!'
+        : selectedFiles.map(getPostImageFileError).find(Boolean) || '';
   setPostImageError(message);
   return !message;
 }
@@ -522,7 +705,10 @@ function showPostServerErrors(errors) {
     brand: document.getElementById('post-brand').value === 'Khác' ? 'post-brand-other' : 'post-brand',
     model: document.getElementById('post-model').value === 'Khác' ? 'post-model-other' : 'post-model',
     condition: 'post-condition', condition_detail: 'post-condition-other', price: 'post-price',
-    description: 'post-description', location: 'post-location', phone_contact: 'post-phone'
+    description: 'post-description', location: 'post-location', phone_contact: 'post-phone',
+    has_warranty: 'post-has-warranty', warranty_duration: 'post-warranty-duration', warranty_policy: 'post-warranty-policy',
+    defect_details: 'post-defect-details', accessories: 'post-accessories', delivery_method: 'post-delivery-method',
+    delivery_details: 'post-delivery-details', return_policy: 'post-return-policy', is_negotiable: 'post-is-negotiable'
   };
   let firstInvalidField = null;
   errors.forEach((error) => {
@@ -551,24 +737,35 @@ function updatePostPreview() {
     document.getElementById('post-location').value.trim(),
     document.getElementById('post-phone').value.trim()
   ].filter(Boolean).join(' · ');
+  document.getElementById('post-preview-warranty').textContent = document.getElementById('post-has-warranty').checked
+    ? `Có bảo hành: ${document.getElementById('post-warranty-duration').value.trim()}\n${document.getElementById('post-warranty-policy').value.trim()}`
+    : 'Không có chính sách bảo hành.';
+
+  const delivery = document.getElementById('post-delivery-method');
+  document.getElementById('post-preview-sale-details').textContent = [
+    document.getElementById('post-is-negotiable').checked ? 'Giá có thể thương lượng' : '',
+    ...[
+      ['post-defect-details', 'Lỗi và lịch sử sửa chữa'], ['post-accessories', 'Phụ kiện đi kèm'],
+      ['post-delivery-details', 'Chi tiết giao nhận'], ['post-return-policy', 'Kiểm tra và đổi trả']
+    ].map(([id, label]) => {
+      const input = document.getElementById(id);
+      const value = input.disabled ? '' : input.value.trim();
+      return value ? `${label}: ${value}` : '';
+    }),
+    !delivery.disabled && delivery.value ? `Giao nhận: ${delivery.selectedOptions[0].textContent}` : ''
+  ].filter(Boolean).join('\n');
 
   const images = document.getElementById('post-preview-images');
-  images.querySelectorAll('img[data-preview-url]').forEach((image) => URL.revokeObjectURL(image.dataset.previewUrl));
+  images.querySelectorAll('[data-preview-url]').forEach((image) => URL.revokeObjectURL(image.dataset.previewUrl));
   images.replaceChildren();
-  const existingImages = [...document.querySelectorAll('#existing-images-container img')].map((img) => img.src);
-  existingImages.forEach((src) => {
-    const image = document.createElement('img');
-    image.className = 'post-preview-image';
-    image.src = src;
-    image.alt = 'Ảnh sản phẩm';
+  const existingImages = [...document.querySelectorAll('#existing-images-container img, #existing-images-container video')];
+  existingImages.forEach((media) => {
+    const image = createPostMediaPreview(media.src, media.tagName === 'VIDEO', 'post-preview-image');
     images.appendChild(image);
   });
   selectedFiles.forEach((file) => {
-    const image = document.createElement('img');
-    image.className = 'post-preview-image';
-    image.dataset.previewUrl = URL.createObjectURL(file);
-    image.src = image.dataset.previewUrl;
-    image.alt = 'Ảnh sản phẩm';
+    const image = createPostMediaPreview(URL.createObjectURL(file), isPostVideo(file), 'post-preview-image');
+    image.dataset.previewUrl = image.src;
     images.appendChild(image);
   });
 }
@@ -618,7 +815,7 @@ async function loadCategories() {
 async function loadProductForEdit(id) {
   try {
     document.getElementById('form-heading').innerText = 'Chỉnh sửa thông tin tin đăng';
-    document.getElementById('btn-submit-post').innerText = 'Lưu thay đổi';
+    document.getElementById('btn-submit-post').innerText = getPostSubmitLabel();
 
     const res = await fetch(`/api/products/${id}`, {
       headers: {
@@ -646,13 +843,25 @@ async function loadProductForEdit(id) {
     document.getElementById('post-phone').value = p.phone_contact || '';
     document.getElementById('post-location').value = p.location;
     document.getElementById('post-description').value = p.description;
+    document.getElementById('post-has-warranty').checked = Boolean(p.has_warranty);
+    document.getElementById('post-warranty-duration').value = p.warranty_duration || '';
+    document.getElementById('post-warranty-policy').value = p.warranty_policy || '';
+    togglePostWarranty();
 
     // Hiển thị các ảnh đã có
+    for (const field of ['defect_details', 'accessories', 'delivery_method', 'delivery_details', 'return_policy']) {
+      document.getElementById(`post-${field.replaceAll('_', '-')}`).value = p[field] || '';
+    }
+    document.getElementById('post-is-negotiable').checked = Boolean(p.is_negotiable);
+    for (const [group, fields] of Object.entries(postOptionalGroups)) {
+      document.getElementById(`post-enable-${group}`).checked = fields.some(field => Boolean(p[field]));
+    }
+    togglePostOptionalFields();
     if (p.images && p.images.length > 0) {
       const container = document.getElementById('existing-images-container');
       container.innerHTML = p.images.map(img => `
         <div class="preview-img-item" id="exist-img-${img.id}">
-          <img src="${img.image_url}">
+          ${isPostVideo(img.image_url) ? `<video src="${img.image_url}" controls playsinline preload="metadata" aria-label="Video sản phẩm"></video>` : `<img src="${img.image_url}" alt="Ảnh sản phẩm">`}
           <button type="button" class="btn-remove-img" onclick="markRemoveExistingImage(${img.id})">&times;</button>
         </div>
       `).join('');
@@ -685,10 +894,11 @@ function handleImageSelection(input) {
   let selectionError = '';
   for (let i = 0; i < input.files.length; i++) {
     const file = input.files[i];
-    const existingCount = document.querySelectorAll('#existing-images-container img').length;
-    if (existingCount + selectedFiles.length >= 5) {
-      selectionError = 'Bạn chỉ được tải lên tối đa 5 hình ảnh!';
-      break;
+    const video = isPostVideo(file);
+    const existingCount = document.querySelectorAll(`#existing-images-container ${video ? 'video' : 'img'}`).length;
+    if (existingCount + selectedFiles.filter(item => isPostVideo(item) === video).length >= (video ? 2 : 5)) {
+      selectionError = video ? 'Bạn chỉ được tải lên tối đa 2 video!' : 'Bạn chỉ được tải lên tối đa 5 hình ảnh!';
+      continue;
     }
     const error = getPostImageFileError(file);
     if (error) {
@@ -707,15 +917,13 @@ function handleImageSelection(input) {
 
 function renderSelectedImages() {
   const container = document.getElementById('new-images-preview');
-  container.querySelectorAll('img[data-preview-url]').forEach((image) => URL.revokeObjectURL(image.dataset.previewUrl));
+  container.querySelectorAll('[data-preview-url]').forEach((image) => URL.revokeObjectURL(image.dataset.previewUrl));
   container.replaceChildren();
   selectedFiles.forEach((file, index) => {
     const item = document.createElement('div');
     item.className = 'preview-img-item';
-    const image = document.createElement('img');
-    image.dataset.previewUrl = URL.createObjectURL(file);
-    image.src = image.dataset.previewUrl;
-    image.alt = 'Ảnh sản phẩm';
+    const image = createPostMediaPreview(URL.createObjectURL(file), isPostVideo(file));
+    image.dataset.previewUrl = image.src;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn-remove-img';
@@ -731,6 +939,11 @@ function removeSelectedFile(index) {
   renderSelectedImages();
   validatePostImages();
   savePostDraftImages();
+}
+
+function getPostSubmitLabel() {
+  if (!editProductId) return 'Đăng tin ngay';
+  return PatuhiApp.currentUser?.role === 'admin' ? 'Lưu thay đổi' : 'Gửi cập nhật để duyệt';
 }
 
 async function handleProductSubmit(event) {
@@ -769,6 +982,16 @@ async function handleProductSubmit(event) {
   formData.append('description', description);
   formData.append('brand', brand);
   formData.append('model', model);
+  for (const field of ['defect_details', 'accessories', 'delivery_method', 'delivery_details', 'return_policy']) {
+    formData.append(field, getPostOptionalValue(field));
+  }
+  formData.append('is_negotiable', String(document.getElementById('post-is-negotiable').checked));
+  const hasWarranty = document.getElementById('post-has-warranty').checked;
+  formData.append('has_warranty', String(hasWarranty));
+  if (hasWarranty) {
+    formData.append('warranty_duration', document.getElementById('post-warranty-duration').value.trim());
+    formData.append('warranty_policy', document.getElementById('post-warranty-policy').value.trim());
+  }
 
   // Thêm các file ảnh mới
   for (let i = 0; i < selectedFiles.length; i++) {
@@ -783,6 +1006,7 @@ async function handleProductSubmit(event) {
   const btnSubmit = document.getElementById('btn-submit-post');
   btnSubmit.disabled = true;
   btnSubmit.innerText = 'Đang xử lý...';
+  notifyAdminEditor('admin-product-edit-busy', { busy: true });
 
   try {
     const url = editProductId ? `/api/products/${editProductId}` : '/api/products';
@@ -799,6 +1023,10 @@ async function handleProductSubmit(event) {
     const json = await res.json();
     if (res.ok) {
       await clearPostDraft();
+      if (isAdminEditPopup) {
+        notifyAdminEditor('admin-product-edit-saved', { id: json.data?.product?.id || editProductId });
+        return;
+      }
       PatuhiApp.showToast(json.message, 'success');
       setTimeout(() => {
         if (json.data && json.data.product) {
@@ -809,13 +1037,15 @@ async function handleProductSubmit(event) {
       }, 1200);
     } else {
       btnSubmit.disabled = false;
-      btnSubmit.innerText = editProductId ? 'Lưu thay đổi' : 'Đăng tin ngay';
+      btnSubmit.innerText = getPostSubmitLabel();
       showPostServerErrors(json.errors);
       PatuhiApp.showToast(json.errors?.[0]?.msg || json.message || 'Lỗi khi lưu tin.', 'danger');
     }
   } catch (err) {
     btnSubmit.disabled = false;
-    btnSubmit.innerText = editProductId ? 'Lưu thay đổi' : 'Đăng tin ngay';
+    btnSubmit.innerText = getPostSubmitLabel();
     PatuhiApp.showToast('Lỗi kết nối máy chủ.', 'danger');
+  } finally {
+    notifyAdminEditor('admin-product-edit-busy', { busy: false });
   }
 }

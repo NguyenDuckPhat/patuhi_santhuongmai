@@ -26,8 +26,8 @@ test('Nâng cấp dữ liệu cũ giữ nguyên tài khoản và khởi tạo b�
     assert.deepEqual(await sequelize.query('SELECT id, removed_violations_count FROM users', { type: QueryTypes.SELECT }), [
       { id: 12, removed_violations_count: 0 }
     ]);
-    assert.deepEqual(await sequelize.query('SELECT id, violation_sanctioned FROM products', { type: QueryTypes.SELECT }), [
-      { id: 34, violation_sanctioned: 0 }
+    assert.deepEqual(await sequelize.query('SELECT id, violation_sanctioned, is_out_of_stock FROM products', { type: QueryTypes.SELECT }), [
+      { id: 34, violation_sanctioned: 0, is_out_of_stock: 0 }
     ]);
   } finally {
     await sequelize.close();

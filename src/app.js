@@ -6,11 +6,12 @@ const path = require('path');
 require('dotenv').config();
 
 const apiRoutes = require('./routes/api');
+const { isAllowedOrigin } = require('./config/security');
 
 const app = express();
 
 // Middlewares
-app.use(cors());
+app.use(cors({ origin: (origin, callback) => callback(null, isAllowedOrigin(origin)), credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -25,6 +26,9 @@ app.use('/uploads', express.static(path.join(publicDir, 'uploads')));
 
 // Gắn kết tất cả các API routes tại /api
 app.use('/api', apiRoutes);
+app.get('/api/config/maps', (req, res) => {
+  res.json({ success: true, data: { googleMapsKey: process.env.GOOGLE_MAPS_BROWSER_KEY || '' } });
+});
 
 // Phục vụ các trang HTML giao diện người dùng
 app.get('/login', (req, res) => res.sendFile(path.join(publicDir, 'login.html')));
@@ -35,6 +39,8 @@ app.get('/product/:id', (req, res) => res.sendFile(path.join(publicDir, 'product
 app.get('/favorites', (req, res) => res.sendFile(path.join(publicDir, 'favorites.html')));
 app.get('/chat', (req, res) => res.sendFile(path.join(publicDir, 'chat.html')));
 app.get('/my-reports', (req, res) => res.sendFile(path.join(publicDir, 'reports.html')));
+app.get('/services', (req, res) => res.sendFile(path.join(publicDir, 'services.html')));
+app.get('/membership', (req, res) => res.sendFile(path.join(publicDir, 'membership.html')));
 app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
 // Route mặc định trang chủ

@@ -1,4 +1,7 @@
 let currentProduct = null;
+let productGalleryImages = [];
+let currentProductImageIndex = 0;
+let productGalleryTransitionId = 0;
 let sellerPhone = '';
 let commentProductId = null;
 // Đơn hàng ảo: chỉ tồn tại trong bộ nhớ JS của trang, không lưu DB / không gọi API.
@@ -9,6 +12,7 @@ let realOrder = null;
 document.addEventListener('DOMContentLoaded', () => {
   resetVirtualOrderState();
   resetRealOrderState();
+  initProductGallery();
 
   document.getElementById('price-offer-amount')?.addEventListener('input', (event) => {
     event.currentTarget.setCustomValidity('');
@@ -66,11 +70,13 @@ async function loadProductDetail(id) {
 
     const { product, relatedProducts } = json.data;
     currentProduct = product;
+    ProductImageViewer.setRelated(relatedProducts);
 
     // Đợi auth để quyết định nút đặt hàng thật hay đơn tạm (tránh race với main.js).
     const viewer = await PatuhiApp.checkAuth();
     const isOwner = Boolean(product.is_owner) || Boolean(viewer && Number(viewer.id) === Number(product.user_id));
     document.getElementById('report-action').hidden = isOwner;
+    renderProductStatus(product, isOwner);
 
     // Render UI Elements
     document.title = `${product.title} — Patuhi`;
@@ -85,6 +91,25 @@ async function loadProductDetail(id) {
     document.getElementById('detail-time').innerText = PatuhiApp.formatTimeAgo(product.created_at || product.createdAt);
     document.getElementById('detail-views').innerText = product.views;
     document.getElementById('detail-description').innerText = product.description;
+    document.getElementById('detail-warranty-section').hidden = !product.has_warranty;
+    document.getElementById('detail-warranty-duration').textContent = product.warranty_duration || '';
+    document.getElementById('detail-warranty-policy').textContent = product.warranty_policy || '';
+    const saleDetails = {
+      is_negotiable: product.is_negotiable ? 'Có thể thương lượng' : '',
+      defect_details: product.defect_details,
+      accessories: product.accessories,
+      delivery_method: { pickup: 'Nhận trực tiếp', shipping: 'Giao hàng', both: 'Nhận trực tiếp hoặc giao hàng' }[product.delivery_method],
+      delivery_details: product.delivery_details,
+      return_policy: product.return_policy
+    };
+    let hasSaleDetails = false;
+    for (const [field, value] of Object.entries(saleDetails)) {
+      const id = `detail-${field.replaceAll('_', '-')}`;
+      document.getElementById(`${id}-row`).hidden = !value;
+      document.getElementById(id).textContent = value || '';
+      if (value) hasSaleDetails = true;
+    }
+    document.getElementById('detail-sale-section').hidden = !hasSaleDetails;
     for (const field of ['brand', 'model']) {
       const value = product[field];
       document.getElementById(`detail-${field}-row`).hidden = !value;
@@ -111,47 +136,13 @@ async function loadProductDetail(id) {
     updateFavoriteButton(product.is_favorited);
 
     // Gallery
-    const images = product.images && product.images.length > 0
-      ? product.images
-      : [{ image_url: 'https://placehold.co/600x400?text=Khong+co+anh' }];
-
-    document.getElementById('detail-main-img').src = images[0].image_url;
-
-    const thumbContainer = document.getElementById('detail-thumbnails');
-    thumbContainer.innerHTML = images.map((img, idx) => `
-      <img src="${img.image_url}" class="thumb-img ${idx === 0 ? 'active' : ''}" 
-           onclick="changeMainImage('${img.image_url}', this)" onerror="this.src='https://placehold.co/100x100?text=Anh'">
-    `).join('');
+    renderProductGallery(product);
 
     // Seller Info
     renderSeller(product);
     document.getElementById('comment-rating-row').hidden = isOwner || product.status !== 'approved';
 
-    // Action Buttons (Chat & Edit)
-    const actionContainer = document.getElementById('detail-action-buttons');
-    if (isOwner) {
-      actionContainer.innerHTML = `
-        <a href="/post?edit=${product.id}" class="btn btn-warning text-dark fw-bold py-2 rounded-pill">
-          <i class="bi bi-pencil-square me-1"></i> Chỉnh sửa tin đăng này
-        </a>
-      `;
-    } else {
-      const orderButton = viewer
-        ? `<button class="btn btn-success fw-bold py-2 rounded-pill" onclick="openRealOrderModal()">
-             <i class="bi bi-cart-check me-1"></i> Đặt hàng
-           </button>`
-        : `<button class="btn btn-warning text-dark fw-bold py-2 rounded-pill" onclick="openVirtualOrderModal()">
-             <i class="bi bi-bag-check me-1"></i> Tạo đơn đặt (trải nghiệm)
-           </button>`;
-
-      actionContainer.innerHTML = `
-        <button class="btn btn-primary fw-bold py-2 rounded-pill" onclick="startChatWithSeller()">
-          <i class="bi bi-chat-dots-fill me-1"></i> Chat với người bán
-        </button>
-        ${orderButton}
-      `;
-      document.getElementById('price-negotiation').hidden = false;
-    }
+    renderProductActions(product, viewer, isOwner);
 
     // Show containers
     document.getElementById('detail-loading').classList.add('d-none');
@@ -163,12 +154,13 @@ async function loadProductDetail(id) {
     if (relatedProducts && relatedProducts.length > 0) {
       document.getElementById('related-section').classList.remove('d-none');
       document.getElementById('related-list').innerHTML = relatedProducts.map(rp => {
-        const img = rp.images && rp.images[0] ? rp.images[0].image_url : 'https://placehold.co/300x200';
+        const img = (rp.images?.find(image => image.is_primary) || rp.images?.find(image => !/\.(mp4|webm|mov)$/i.test(image.image_url)))?.image_url || 'https://placehold.co/300x200';
         return `
           <div class="col">
             <div class="product-card">
               <div class="product-img-wrapper">
                 <a href="/product/${rp.id}"><img src="${img}" alt="${rp.title}"></a>
+                ${rp.is_out_of_stock ? '<span class="product-stock-badge">Đã hết hàng</span>' : ''}
               </div>
               <div class="p-3">
                 <h6 class="fw-bold mb-1 text-truncate"><a href="/product/${rp.id}" class="text-dark text-decoration-none">${rp.title}</a></h6>
@@ -182,6 +174,72 @@ async function loadProductDetail(id) {
   } catch (err) {
     console.error('Lỗi chi tiết:', err);
   }
+}
+
+function renderProductStatus(product, canManage) {
+  const panel = document.getElementById('detail-status-panel');
+  const outOfStock = product.status === 'approved' && product.is_out_of_stock;
+  panel.hidden = !canManage && !outOfStock;
+  if (panel.hidden) return;
+
+  const statuses = {
+    pending: {
+      label: 'Chờ duyệt', tone: 'warning', icon: 'bi-hourglass-split',
+      message: 'Tin đăng đang chờ quản trị viên xét duyệt và chưa hiển thị công khai.'
+    },
+    approved: {
+      label: 'Đã duyệt', tone: 'success', icon: 'bi-check-circle-fill',
+      message: 'Tin đăng đã được duyệt và đang hiển thị công khai.'
+    },
+    rejected: {
+      label: 'Bị từ chối', tone: 'danger', icon: 'bi-x-circle-fill',
+      message: 'Tin đăng bị từ chối và hiện không hiển thị công khai.'
+    },
+    hidden: {
+      label: 'Đã ẩn', tone: 'secondary', icon: 'bi-eye-slash',
+      message: 'Tin đăng đang được ẩn và không hiển thị công khai.'
+    },
+    sold: {
+      label: 'Đã bán', tone: 'info', icon: 'bi-bag-check',
+      message: 'Tin đăng đã được đánh dấu là đã bán.'
+    }
+  };
+  const status = outOfStock ? {
+    label: 'Đã hết hàng', tone: 'secondary', icon: 'bi-pause-circle',
+    message: 'Người bán đã ngừng nhận đơn cho sản phẩm này. Tin đăng vẫn được giữ lại để bạn xem thông tin.'
+  } : statuses[product.status] || {
+    label: 'Chưa xác định', tone: 'secondary', icon: 'bi-info-circle',
+    message: 'Chưa thể xác định trạng thái bài đăng. Vui lòng tải lại trang.'
+  };
+
+  panel.className = `alert alert-${status.tone} mb-3`;
+  document.getElementById('detail-status-icon').className = `bi ${status.icon}`;
+  document.getElementById('detail-status').textContent = status.label;
+  document.getElementById('detail-status-message').textContent = status.message;
+
+  const reason = product.status === 'rejected' ? (product.rejection_reason || '').trim() : '';
+  document.getElementById('detail-rejection-reason-row').hidden = !reason;
+  document.getElementById('detail-rejection-reason').textContent = reason;
+}
+
+function renderProductActions(product, viewer, isOwner) {
+  const canOrder = product.status === 'approved' && !product.is_out_of_stock;
+  document.getElementById('price-negotiation').hidden = isOwner || !canOrder;
+  const actions = document.getElementById('detail-action-buttons');
+  if (isOwner) {
+    actions.innerHTML = '<a href="/post?edit=' + product.id + '" class="btn btn-warning text-dark fw-bold py-2 rounded-pill"><i class="bi bi-pencil-square me-1"></i> Ch\u1ec9nh s\u1eeda tin \u0111\u0103ng n\u00e0y</a>';
+    if (product.status === 'approved') {
+      actions.insertAdjacentHTML('beforeend', '<button type="button" class="btn ' + (product.is_out_of_stock ? 'btn-success' : 'btn-outline-secondary') + ' fw-semibold py-2 rounded-pill" onclick="changeProductAvailability(this)"><i class="bi bi-pause-circle me-1"></i>' + (product.is_out_of_stock ? 'M\u1edf b\u00e1n l\u1ea1i' : 'Ng\u1eebng b\u00e1n ? \u0110\u00e3 h\u1ebft h\u00e0ng') + '</button>');
+      if (!product.is_out_of_stock) actions.insertAdjacentHTML('beforeend', '<a href="/services?product_id=' + Number(product.id) + '" class="btn btn-outline-warning text-dark fw-semibold py-2 rounded-pill"><i class="bi bi-stars me-1"></i> Qu\u1ea3ng b\u00e1 tin \u0111\u0103ng n\u00e0y</a>');
+    }
+    return;
+  }
+  const orderButton = !canOrder
+    ? '<button type="button" class="btn btn-secondary fw-bold py-2 rounded-pill" disabled><i class="bi bi-pause-circle me-1"></i>' + (product.is_out_of_stock ? '\u0110\u00e3 h\u1ebft h\u00e0ng' : product.status === 'sold' ? '\u0110\u00e3 b\u00e1n' : 'Ch\u01b0a m\u1edf b\u00e1n') + '</button>'
+    : viewer
+      ? '<button class="btn btn-success fw-bold py-2 rounded-pill" onclick="openRealOrderModal()"><i class="bi bi-cart-check me-1"></i> \u0110\u1eb7t h\u00e0ng</button>'
+      : '<button class="btn btn-warning text-dark fw-bold py-2 rounded-pill" onclick="openVirtualOrderModal()"><i class="bi bi-bag-check me-1"></i> T\u1ea1o \u0111\u01a1n \u0111\u1eb7t (tr\u1ea3i nghi\u1ec7m)</button>';
+  actions.innerHTML = '<button class="btn btn-primary fw-bold py-2 rounded-pill" onclick="startChatWithSeller()"><i class="bi bi-chat-dots-fill me-1"></i> Chat v\u1edbi ng\u01b0\u1eddi b\u00e1n</button>' + orderButton;
 }
 
 async function renderSeller(product) {
@@ -215,10 +273,152 @@ async function renderSeller(product) {
   }
 }
 
-function changeMainImage(url, elem) {
-  document.getElementById('detail-main-img').src = url;
-  document.querySelectorAll('.thumb-img').forEach(t => t.classList.remove('active'));
-  elem.classList.add('active');
+function initProductGallery() {
+  const expand = document.getElementById('detail-media-expand');
+  expand.addEventListener('click', () => ProductImageViewer.open(expand));
+  const image = document.getElementById('detail-main-img');
+  image.addEventListener('click', () => ProductImageViewer.open(image));
+  image.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      ProductImageViewer.open(image);
+    }
+  });
+  document.getElementById('detail-image-prev').addEventListener('click', () => moveProductImage(-1));
+  document.getElementById('detail-image-next').addEventListener('click', () => moveProductImage(1));
+  document.getElementById('product-gallery').addEventListener('keydown', (event) => {
+    if (event.target.closest('video')) return;
+    if (productGalleryImages.length < 2 || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    moveProductImage(event.key === 'ArrowRight' ? 1 : -1);
+  });
+}
+
+function isProductGalleryVideo(url) {
+  return /\.(mp4|webm|mov)(?:[?#]|$)/i.test(url || '');
+}
+
+function renderProductGallery(product) {
+  productGalleryImages = [...(product.images || [])].sort((a, b) => Number(Boolean(b.is_primary)) - Number(Boolean(a.is_primary))).map(image => image.image_url).filter(Boolean);
+  if (!productGalleryImages.length) productGalleryImages = ['/images/product-placeholder.svg'];
+
+  const mainImage = document.getElementById('detail-main-img');
+  mainImage.alt = product.title || 'Sản phẩm';
+
+  const thumbContainer = document.getElementById('detail-thumbnails');
+  thumbContainer.replaceChildren();
+  productGalleryImages.forEach((url, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'gallery-thumbnail';
+    const video = isProductGalleryVideo(url);
+    button.setAttribute('aria-label', `Xem ${video ? 'video' : 'ảnh'} ${index + 1}`);
+    button.setAttribute('aria-controls', video ? 'detail-main-video' : 'detail-main-img');
+    button.addEventListener('click', () => showProductImage(index));
+
+    const image = document.createElement(video ? 'video' : 'img');
+    if (video) {
+      image.muted = true;
+      image.playsInline = true;
+      image.preload = 'metadata';
+      image.setAttribute('aria-hidden', 'true');
+      const badge = document.createElement('span');
+      badge.className = 'gallery-video-badge';
+      badge.innerHTML = '<i class="bi bi-play-circle-fill" aria-hidden="true"></i>';
+      button.append(badge);
+    }
+    image.src = url;
+    image.className = 'thumb-img';
+    image.alt = `Ảnh ${index + 1} của ${product.title || 'sản phẩm'}`;
+    image.onerror = video ? null : () => {
+      image.onerror = null;
+      image.src = '/images/product-placeholder.svg';
+    };
+    button.append(image);
+    thumbContainer.append(button);
+  });
+
+  const hasMultipleImages = productGalleryImages.length > 1;
+  document.getElementById('detail-image-prev').hidden = !hasMultipleImages;
+  document.getElementById('detail-image-next').hidden = !hasMultipleImages;
+  document.getElementById('detail-image-counter').hidden = !hasMultipleImages;
+  showProductImage(0, { animate: false });
+}
+
+function showProductImage(index, { animate = true } = {}) {
+  const total = productGalleryImages.length;
+  if (!total) return;
+  const previousIndex = currentProductImageIndex;
+  currentProductImageIndex = ((index % total) + total) % total;
+  const mainImage = document.getElementById('detail-main-img');
+  const mainImageBox = document.getElementById('product-main-image-box');
+  const imageUrl = productGalleryImages[currentProductImageIndex];
+  const mainVideo = document.getElementById('detail-main-video');
+  const video = isProductGalleryVideo(imageUrl);
+  mainVideo.pause();
+  mainVideo.hidden = !video;
+  mainImage.hidden = video;
+  if (video) {
+    if (mainVideo.getAttribute('src') !== imageUrl) mainVideo.src = imageUrl;
+    mainImage.classList.remove('gallery-image-changing');
+    mainImageBox.classList.remove('gallery-frame-changing');
+  } else {
+    mainVideo.removeAttribute('src');
+    mainVideo.load();
+  }
+  const transitionId = ++productGalleryTransitionId;
+  const setFallbackOnError = () => {
+    mainImage.onerror = null;
+    mainImage.classList.remove('gallery-image-changing');
+    mainImageBox.classList.remove('gallery-frame-changing');
+    mainImage.src = '/images/product-placeholder.svg';
+  };
+
+  mainImage.onerror = setFallbackOnError;
+  if (video) {
+    // Video được phát bằng nút điều khiển trong cùng khung ảnh.
+  } else if (!animate || previousIndex === currentProductImageIndex) {
+    mainImage.classList.remove('gallery-image-changing');
+    mainImageBox.classList.remove('gallery-frame-changing');
+    mainImage.src = imageUrl;
+  } else {
+    mainImage.classList.add('gallery-image-changing');
+    mainImageBox.classList.add('gallery-frame-changing');
+    const preload = new Image();
+    const swapImage = () => {
+      if (transitionId !== productGalleryTransitionId) return;
+      mainImage.src = imageUrl;
+      requestAnimationFrame(() => {
+        if (transitionId === productGalleryTransitionId) {
+          mainImage.classList.remove('gallery-image-changing');
+          mainImageBox.classList.remove('gallery-frame-changing');
+        }
+      });
+    };
+    preload.onload = swapImage;
+    preload.onerror = swapImage;
+    preload.src = imageUrl;
+  }
+  document.getElementById('detail-image-counter').textContent = `${currentProductImageIndex + 1} / ${total}`;
+
+  const thumbContainer = document.getElementById('detail-thumbnails');
+  thumbContainer.querySelectorAll('.gallery-thumbnail').forEach((button, imageIndex) => {
+    const active = imageIndex === currentProductImageIndex;
+    button.setAttribute('aria-pressed', String(active));
+    button.querySelector('.thumb-img').classList.toggle('active', active);
+    if (active) {
+      const offset = button.getBoundingClientRect().left - thumbContainer.getBoundingClientRect().left;
+      const rightOverflow = offset + button.offsetWidth - thumbContainer.clientWidth;
+      if (offset < 0 || rightOverflow > 0) {
+        thumbContainer.scrollBy({ left: offset < 0 ? offset : rightOverflow, behavior: 'smooth' });
+      }
+    }
+  });
+}
+
+function moveProductImage(direction) {
+  showProductImage(currentProductImageIndex + direction);
 }
 
 function revealPhone() {
@@ -834,12 +1034,13 @@ function setCommentAvatar(imageElement, name) {
   };
 }
 
-function buildCommentElement(comment) {
+function buildCommentElement(comment, isReply = false) {
   const user = comment.user || {};
   const displayName = user.full_name || user.username || 'Người dùng';
 
   const item = document.createElement('div');
-  item.className = 'comment-item';
+  item.className = `comment-item${isReply ? ' comment-reply-item' : ''}`;
+  item.id = `product-comment-${comment.id}`;
 
   const header = document.createElement('div');
   header.className = 'd-flex align-items-center gap-2 mb-2';
@@ -854,8 +1055,14 @@ function buildCommentElement(comment) {
 
   const info = document.createElement('div');
   const name = document.createElement('div');
-  name.className = 'fw-semibold small';
+  name.className = 'fw-semibold small text-break';
   name.textContent = displayName;
+  if (user.id != null && Number(user.id) === Number(currentProduct?.user_id)) {
+    const badge = document.createElement('span');
+    badge.className = 'badge bg-warning-subtle text-warning-emphasis ms-2';
+    badge.textContent = 'Người bán';
+    name.appendChild(badge);
+  }
   const time = document.createElement('div');
   time.className = 'text-muted small';
   time.textContent = PatuhiApp.formatTimeAgo(comment.created_at || comment.createdAt);
@@ -875,26 +1082,219 @@ function buildCommentElement(comment) {
   content.textContent = comment.content || '';
   item.appendChild(content);
 
+  if (!isReply) {
+    appendCommentReplyForm(item, comment, displayName);
+    const replies = comment.replies || [];
+    if (replies.length) {
+      const replyList = document.createElement('div');
+      replyList.className = 'comment-replies';
+      replyList.setAttribute('role', 'group');
+      replyList.setAttribute('aria-label', `Câu trả lời cho bình luận của ${displayName}`);
+      const replyCount = document.createElement('div');
+      replyCount.className = 'small text-muted mb-2';
+      replyCount.textContent = `${replies.length} trả lời`;
+      replyList.appendChild(replyCount);
+      replies.forEach(reply => replyList.appendChild(buildCommentElement(reply, true)));
+      item.appendChild(replyList);
+    }
+  }
+
   return item;
+}
+
+function appendCommentReplyForm(item, comment, displayName) {
+  const replyButton = document.createElement('button');
+  replyButton.type = 'button';
+  replyButton.className = 'btn btn-link btn-sm text-decoration-none px-0 mt-2';
+  replyButton.innerHTML = '<i class="bi bi-reply me-1" aria-hidden="true"></i>Trả lời';
+  replyButton.setAttribute('aria-label', `Trả lời bình luận của ${displayName}`);
+  item.appendChild(replyButton);
+
+  const status = document.createElement('div');
+  status.className = 'comment-reply-status mt-2';
+  status.setAttribute('role', 'status');
+  item.appendChild(status);
+
+  const form = document.getElementById('comment-reply-template').content.firstElementChild.cloneNode(true);
+  form.id = `comment-reply-form-${comment.id}`;
+  const input = form.querySelector('textarea');
+  input.id = `comment-reply-content-${comment.id}`;
+  const label = form.querySelector('[data-reply-label]');
+  label.htmlFor = input.id;
+  label.textContent = `Trả lời ${displayName}`;
+  const note = form.querySelector('[data-reply-note]');
+  note.id = `comment-reply-note-${comment.id}`;
+  input.setAttribute('aria-describedby', note.id);
+  replyButton.setAttribute('aria-controls', form.id);
+  replyButton.setAttribute('aria-expanded', 'false');
+
+  const closeForm = () => {
+    form.hidden = true;
+    replyButton.setAttribute('aria-expanded', 'false');
+    replyButton.focus();
+  };
+  replyButton.addEventListener('click', () => {
+    if (!PatuhiApp.currentUser) {
+      window.location.href = `/login?redirect=${encodeURIComponent(`${window.location.pathname}#product-comments`)}`;
+      return;
+    }
+    if (!form.hidden) {
+      closeForm();
+      return;
+    }
+    form.hidden = false;
+    replyButton.setAttribute('aria-expanded', 'true');
+    input.focus();
+  });
+  form.querySelector('[data-reply-cancel]').addEventListener('click', closeForm);
+  input.addEventListener('input', () => {
+    input.setCustomValidity('');
+    form.querySelector('[data-reply-counter]').textContent = `${input.value.length}/1000`;
+  });
+  form.addEventListener('submit', event => submitCommentReply(event, comment.id, status, closeForm));
+  item.appendChild(form);
+}
+
+async function submitCommentReply(event, parentId, status, closeForm) {
+  event.preventDefault();
+  if (!commentProductId || !PatuhiApp.currentUser) {
+    PatuhiApp.showToast('Vui lòng đăng nhập để trả lời bình luận.', 'warning');
+    return;
+  }
+
+  const form = event.currentTarget;
+  const input = form.querySelector('textarea');
+  const content = input.value.trim();
+  if (!content || content.length > 1000) {
+    input.setCustomValidity(!content ? 'Vui lòng nhập nội dung trả lời.' : 'Nội dung trả lời tối đa 1000 ký tự.');
+    input.reportValidity();
+    return;
+  }
+  input.setCustomValidity('');
+
+  const submitButton = form.querySelector('[type="submit"]');
+  if (submitButton.disabled) return;
+  submitButton.disabled = true;
+  input.disabled = true;
+  form.setAttribute('aria-busy', 'true');
+
+  try {
+    const res = await fetch(`/api/products/${encodeURIComponent(commentProductId)}/comments`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${localStorage.getItem('token') || ''}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ content, parent_id: parentId })
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      PatuhiApp.showToast(json.message || 'Không thể gửi câu trả lời.', 'danger');
+      return;
+    }
+
+    form.reset();
+    form.querySelector('[data-reply-counter]').textContent = '0/1000';
+    status.textContent = json.message || 'Câu trả lời đã được gửi và đang chờ quản trị viên xét duyệt.';
+    closeForm();
+    PatuhiApp.showToast(status.textContent, 'success');
+  } catch (error) {
+    PatuhiApp.showToast('Lỗi kết nối khi gửi câu trả lời.', 'danger');
+  } finally {
+    submitButton.disabled = false;
+    input.disabled = false;
+    form.setAttribute('aria-busy', 'false');
+  }
+}
+
+function isCommentProductOwner() {
+  const user = PatuhiApp.currentUser;
+  return Boolean(user && currentProduct && (currentProduct.is_owner || Number(user.id) === Number(currentProduct.user_id)));
 }
 
 function renderCommentAuth() {
   const user = PatuhiApp.currentUser;
   const form = document.getElementById('comment-form');
   const guest = document.getElementById('comment-guest');
+  const isOwner = isCommentProductOwner();
+
+  form.classList.toggle('d-none', !user || isOwner);
+  guest.classList.toggle('d-none', Boolean(user));
+  document.getElementById('comment-owner').classList.toggle('d-none', !isOwner);
+  document.getElementById('comment-content').disabled = isOwner;
+  document.getElementById('comment-submit').disabled = isOwner;
+  document.getElementById('comment-rating-row').hidden = isOwner || currentProduct?.status !== 'approved';
+  document.getElementById('comment-empty').textContent = isOwner
+    ? 'Chưa có bình luận nào cho tin đăng của bạn.'
+    : 'Chưa có bình luận nào cho sản phẩm này. Hãy là người đầu tiên chia sẻ cảm nhận!';
+  if (isOwner) return;
 
   if (user) {
-    form.classList.remove('d-none');
-    guest.classList.add('d-none');
     const avatar = document.getElementById('comment-avatar');
     avatar.src = user.avatar || '/uploads/avatars/default.png';
     setCommentAvatar(avatar, user.full_name || user.username);
     document.getElementById('comment-user-name').textContent = user.full_name || user.username || '';
   } else {
-    form.classList.add('d-none');
-    guest.classList.remove('d-none');
     document.getElementById('comment-login-link').href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
   }
+}
+
+function renderCommentRating(value) {
+  const ratingInput = document.getElementById('comment-rating');
+  const rating = Number(value);
+  const selectedRating = Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : 0;
+  ratingInput.value = selectedRating ? String(selectedRating) : '';
+
+  const stars = [...document.querySelectorAll('#comment-rating-stars [data-rating]')];
+  stars.forEach((star, index) => {
+    const starRating = Number(star.dataset.rating);
+    const active = starRating <= selectedRating;
+    star.setAttribute('aria-checked', String(starRating === selectedRating));
+    star.tabIndex = selectedRating ? (starRating === selectedRating ? 0 : -1) : (index === 0 ? 0 : -1);
+    star.classList.toggle('is-active', active);
+    star.querySelector('i').className = `bi ${active ? 'bi-star-fill' : 'bi-star'}`;
+  });
+
+  const valueLabel = document.getElementById('comment-rating-value');
+  valueLabel.textContent = selectedRating ? `${selectedRating}/5 sao` : 'Chưa chọn';
+  document.getElementById('comment-rating-clear').classList.toggle('d-none', !selectedRating);
+}
+
+function bindCommentRating() {
+  const group = document.getElementById('comment-rating-stars');
+  if (group.dataset.bound === 'true') return;
+  group.dataset.bound = 'true';
+
+  group.addEventListener('click', (event) => {
+    const star = event.target.closest('[data-rating]');
+    if (star) renderCommentRating(star.dataset.rating);
+  });
+  group.addEventListener('pointerover', (event) => {
+    const hoveredStar = event.target.closest('[data-rating]');
+    if (!hoveredStar) return;
+    const hoveredRating = Number(hoveredStar.dataset.rating);
+    group.querySelectorAll('[data-rating]').forEach((star) => {
+      const active = Number(star.dataset.rating) <= hoveredRating;
+      star.classList.toggle('is-active', active);
+      star.querySelector('i').className = `bi ${active ? 'bi-star-fill' : 'bi-star'}`;
+    });
+  });
+  group.addEventListener('pointerleave', () => renderCommentRating(document.getElementById('comment-rating').value));
+  group.addEventListener('keydown', (event) => {
+    const currentStar = event.target.closest('[data-rating]');
+    if (!currentStar) return;
+    const currentRating = Number(currentStar.dataset.rating);
+    const nextRating = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? Math.min(5, currentRating + 1)
+      : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? Math.max(1, currentRating - 1)
+        : event.key === 'Home' ? 1
+          : event.key === 'End' ? 5 : null;
+    if (!nextRating) return;
+    event.preventDefault();
+    renderCommentRating(nextRating);
+    group.querySelector(`[data-rating="${nextRating}"]`).focus();
+  });
+  document.getElementById('comment-rating-clear').addEventListener('click', () => renderCommentRating(''));
+  renderCommentRating(document.getElementById('comment-rating').value);
 }
 
 async function loadComments(productId) {
@@ -913,7 +1313,8 @@ async function loadComments(productId) {
     }
 
     const { comments = [], total = 0 } = json.data || {};
-    document.getElementById('comment-total').textContent = `${total} bình luận`;
+    const replyTotal = comments.reduce((count, comment) => count + (comment.replies || []).length, 0);
+    document.getElementById('comment-total').textContent = `${total} bình luận${replyTotal ? ` · ${replyTotal} trả lời` : ''}`;
     list.replaceChildren();
     comments.forEach(comment => list.appendChild(buildCommentElement(comment)));
     empty.classList.toggle('d-none', comments.length > 0);
@@ -928,6 +1329,7 @@ async function initComments(productId) {
   await PatuhiApp.checkAuth();
   commentProductId = productId;
   renderCommentAuth();
+  bindCommentRating();
 
   const input = document.getElementById('comment-content');
   input.addEventListener('input', () => {
@@ -936,6 +1338,9 @@ async function initComments(productId) {
   });
 
   await loadComments(productId);
+  if (window.location.hash === '#product-comments') {
+    document.getElementById('product-comments').scrollIntoView({ block: 'start' });
+  }
 }
 
 async function submitComment(event) {
@@ -945,6 +1350,12 @@ async function submitComment(event) {
     setTimeout(() => {
       window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
     }, 1200);
+    return;
+  }
+
+  if (isCommentProductOwner()) {
+    renderCommentAuth();
+    PatuhiApp.showToast('Bạn không thể bình luận hoặc đánh giá tin đăng của mình.', 'warning');
     return;
   }
 
@@ -984,7 +1395,7 @@ async function submitComment(event) {
 
     if (res.ok) {
       input.value = '';
-      ratingInput.value = '';
+      renderCommentRating('');
       document.getElementById('comment-counter').textContent = '0/1000';
       // Không thêm bình luận vào danh sách: bình luận chỉ công khai sau khi Admin duyệt.
       PatuhiApp.showToast(

@@ -10,6 +10,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateChatSoundButton();
   setupRecallButtonHandler();
   setupChatSearch();
+  setupChatTags();
+  document.getElementById('chat-location-chip')?.addEventListener('click', () => PatuhiApp.showToast('Tính năng gửi địa chỉ đang được phát triển.', 'info'));
   const enableSoundAfterGesture = () => {
     unlockChatSound();
     document.removeEventListener('pointerdown', enableSoundAfterGesture);
@@ -181,32 +183,35 @@ async function loadConversations() {
       return;
     }
 
-    container.innerHTML = conversations.map(c => {
+  container.innerHTML = conversations.map(c => {
       const other = c.otherParty || {};
       const prod = c.product || {};
       const displayName = other.full_name || other.username || 'Người dùng';
-      const unreadCount = Number(c.unread_count) || 0;
+    const unreadCount = Number(c.unread_count) || 0;
+    const chatTags = getChatTags(c.id);
+    const ignored = chatTags.includes('Tin rác / Bỏ qua');
       const preview = unreadCount > 0
         ? `<strong class="conversation-unread-label">${unreadCount} tin nhắn mới</strong>`
         : escapeHtml(getConversationPreview(c.last_message));
 
       return `
         <div class="chat-conv-item ${Number(c.id) === Number(activeConversationId) ? 'active' : ''} ${unreadCount > 0 ? 'has-unread' : ''}"
-             id="conv-item-${c.id}" onclick="selectConversation(${c.id})">
+      id="conv-item-${c.id}" data-chat-ignored="${ignored}" onclick="selectConversation(${c.id})">
           <div class="d-flex align-items-center gap-3">
-            <img src="${escapeHtml(other.avatar || '/uploads/avatars/default.png')}" class="rounded-circle" width="45" height="45" alt="" style="object-fit:cover;">
+             <a href="/profile?profile=${Number(other.id)}" class="chat-profile-link" onclick="event.stopPropagation()" aria-label="Xem trang cá nhân ${escapeHtml(displayName)}"><img src="${escapeHtml(other.avatar || '/uploads/avatars/default.png')}" class="rounded-circle" width="45" height="45" alt="" style="object-fit:cover;"></a>
             <div class="flex-grow-1 overflow-hidden">
               <div class="d-flex justify-content-between align-items-center mb-1">
-                <span class="fw-bold text-truncate" style="max-width: 140px;">${escapeHtml(displayName)}</span>
+                 <a href="/profile?profile=${Number(other.id)}" class="fw-bold text-truncate chat-profile-name" onclick="event.stopPropagation()" style="max-width: 140px;">${escapeHtml(displayName)}</a>
                 <span class="text-muted" style="font-size: 11px;">${PatuhiApp.formatTimeAgo(c.last_message_at)}</span>
               </div>
-              <p class="mb-0 text-muted small text-truncate conversation-preview" id="conv-lastmsg-${c.id}">${preview}</p>
+          <p class="mb-0 text-muted small text-truncate conversation-preview" id="conv-lastmsg-${c.id}">${preview}</p>
               <span class="badge bg-light text-dark border small mt-1 text-truncate" style="max-width: 180px;">${escapeHtml(prod.title || 'Sản phẩm')}</span>
             </div>
           </div>
         </div>
       `;
-    }).join('');
+  }).join('');
+  updateChatTagFilters();
     applyConversationSearch();
   } catch (err) {
     container.innerHTML = '<div class="p-3 text-danger small">Lỗi kết nối khi tải danh sách hội thoại.</div>';
@@ -224,6 +229,7 @@ async function selectConversation(conversationId) {
 
   activeConversationId = conversationId;
   document.body.classList.add('chat-conversation-active');
+  document.body.classList.remove('chat-filters-moved');
   if (socket) {
     socket.emit('join_conversation', conversationId);
   }
@@ -236,7 +242,7 @@ async function selectConversation(conversationId) {
   messagesContainer.innerHTML = '<div class="text-center py-5 text-muted">Đang tải tin nhắn...</div>';
   document.getElementById('message-input').disabled = true;
   document.getElementById('btn-send-msg').disabled = true;
-  const attachButton = document.getElementById('btn-attach-image');
+  const attachButton = document.getElementById('chat-media-chip');
   if (attachButton) attachButton.disabled = true;
   cancelImagePreview();
 
@@ -253,25 +259,30 @@ async function selectConversation(conversationId) {
       return;
     }
 
-    const { conversation, messages } = json.data;
+  const { conversation, messages } = json.data;
     const other = conversation.otherParty || {};
     const prod = conversation.product || {};
 
     // Header info
     document.getElementById('chat-other-avatar').src = other.avatar || '/uploads/avatars/default.png';
     document.getElementById('chat-other-name').innerText = other.full_name || other.username;
+    const profileUrl = `/profile?profile=${Number(other.id)}`;
+    document.getElementById('chat-other-profile').href = profileUrl;
+    document.getElementById('chat-other-name').href = profileUrl;
     document.getElementById('chat-other-status').innerText = `@${other.username}`;
+  renderChatHeaderTags(conversation.id);
+  renderChatSharedMedia(messages || []);
 
     // Product info snippet
-    const prodImg = prod.images && prod.images[0] ? prod.images[0].image_url : 'https://placehold.co/40x40';
+    const prodImg = (prod.images?.find(image => image.is_primary) || prod.images?.find(image => !/\.(mp4|webm|mov)$/i.test(image.image_url)))?.image_url || 'https://placehold.co/40x40';
     const productId = Number(prod.id);
-    document.getElementById('chat-product-preview').innerHTML = `
+    document.getElementById('chat-product-preview').innerHTML = conversation.product ? `
       <img src="${escapeHtml(prodImg)}" class="rounded" width="35" height="35" alt="" style="object-fit:cover;">
       <div class="small">
         <a href="/product/${Number.isFinite(productId) ? productId : ''}" target="_blank" rel="noopener" class="fw-bold text-dark text-decoration-none text-truncate d-block" style="max-width: 140px;">${escapeHtml(prod.title || 'Sản phẩm')}</a>
         <span class="text-danger fw-bold">${PatuhiApp.formatPrice(prod.price)}</span>
       </div>
-    `;
+    ` : '<span class="small text-muted">Tin đăng hiện không công khai hoặc đã bị xóa.</span>';
 
     // Enable input
     document.getElementById('message-input').disabled = false;
@@ -308,14 +319,15 @@ function handleImageSelected(event) {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  if (!file.type.startsWith('image/')) {
-    PatuhiApp.showToast('Vui lòng chọn file hình ảnh hợp lệ (JPG, PNG, WebP...)!', 'warning');
+  if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+    PatuhiApp.showToast('Vui lòng chọn ảnh hoặc video hợp lệ!', 'warning');
     event.target.value = '';
     return;
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    PatuhiApp.showToast('Kích thước ảnh tối đa là 5MB!', 'warning');
+  const maxSize = file.type.startsWith('video/') ? 50 : 5;
+  if (file.size > maxSize * 1024 * 1024) {
+    PatuhiApp.showToast(`Kích thước ${file.type.startsWith('video/') ? 'video' : 'ảnh'} tối đa là ${maxSize}MB!`, 'warning');
     event.target.value = '';
     return;
   }
@@ -323,7 +335,7 @@ function handleImageSelected(event) {
   selectedChatImage = file;
   const reader = new FileReader();
   reader.onload = (e) => {
-    document.getElementById('image-preview').src = e.target.result;
+    document.getElementById('image-preview').src = file.type.startsWith('video/') ? '' : e.target.result;
     document.getElementById('image-preview-name').textContent = file.name;
     const previewContainer = document.getElementById('image-preview-container');
     previewContainer.classList.remove('d-none');
@@ -347,6 +359,28 @@ function cancelImagePreview() {
   if (previewName) previewName.textContent = '';
 }
 
+function parseProductAttachment(content) {
+  const value = String(content || '').replace(/\\([{}\[\]"])|&quot;/g, (_, character) => character || '"');
+  const marker = value.indexOf('[PatuhiProduct]');
+  if (marker < 0) return null;
+  const start = value.indexOf('{', marker);
+  if (start < 0) return null;
+  let depth = 0;
+  let quoted = false;
+  for (let index = start; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === '"' && value[index - 1] !== '\\') quoted = !quoted;
+    if (quoted) continue;
+    if (character === '{') depth += 1;
+    if (character === '}' && --depth === 0) {
+      try {
+        return { product: JSON.parse(value.slice(start, index + 1)), start: marker, length: index + 1 - marker };
+      } catch { return null; }
+    }
+  }
+  return null;
+}
+
 function createMessageElement(message) {
   if (isChatPageMarkup(message.content)) return null;
 
@@ -361,14 +395,24 @@ function createMessageElement(message) {
     : 'Vừa xong';
   const isRead = message.is_read === true || message.is_read === 1;
 
-  const imageHtml = message.image_url && !message.is_recalled ? `
+  const productMatch = !message.is_recalled ? parseProductAttachment(message.content) : null;
+  let productHtml = '';
+  if (productMatch) {
+    try {
+      const product = productMatch.product;
+      productHtml = `<a class="chat-product-attachment" href="/product/${Number(product.id)}" target="_blank" rel="noopener"><img src="${escapeHtml(product.image || 'https://placehold.co/56x56')}" alt=""><span><strong>${escapeHtml(product.title || 'Sản phẩm')}</strong><small>${PatuhiApp.formatPrice(product.price)}</small></span></a>`;
+    } catch {}
+  }
+  const visibleContent = productMatch ? String(message.content).slice(productMatch.start + productMatch.length).trim() : message.content;
+  const imageHtml = message.image_url && !message.is_recalled ? (/(mp4|webm|mov)$/i.test(message.image_url) ? `
+    <div class="message-video mb-2"><video class="rounded border" controls preload="metadata" style="max-height:220px;max-width:280px;"><source src="${escapeHtml(message.image_url)}"></video></div>` : `
     <div class="message-image mb-2">
       <button type="button" class="chat-image-button border-0 p-0 bg-transparent" data-chat-image="${escapeHtml(message.image_url)}" aria-label="Mở ảnh tin nhắn">
         <img src="${escapeHtml(message.image_url)}" class="rounded img-fluid border" style="max-height: 220px; max-width: 280px; object-fit: cover; cursor: pointer;" alt="Ảnh tin nhắn" loading="lazy">
       </button>
     </div>
-  ` : '';
-  const contentHtml = `<div class="message-content">${escapeHtml(message.content || '')}</div>`;
+  `) : '';
+  const contentHtml = `${productHtml}<div class="message-content">${escapeHtml(visibleContent || '')}</div>`;
 
   const bubble = document.createElement('div');
   bubble.className = `msg-bubble ${isMine ? 'sent' : 'received'}${message.is_recalled ? ' recalled' : ''}`;
@@ -443,6 +487,9 @@ function applyMessageRecalled(messageId, newContent) {
   // Xóa ảnh nếu có
   const imgDiv = msgElem.querySelector('.message-image');
   if (imgDiv) imgDiv.remove();
+  // Xóa thẻ sản phẩm đính kèm khi thu hồi cả tin nhắn.
+  const productAttachment = msgElem.querySelector('.chat-product-attachment');
+  if (productAttachment) productAttachment.remove();
   // Chỉ thay nội dung, giữ nguyên giờ gửi và trạng thái đã xem.
   const contentDiv = msgElem.querySelector('.message-content');
   if (contentDiv) contentDiv.textContent = newContent || 'Tin nhắn đã được thu hồi';
@@ -453,8 +500,26 @@ function appendMessage(message) {
   const bubble = createMessageElement(message);
   if (bubble) {
     container.appendChild(bubble);
+    if (message.image_url && !message.is_recalled) {
+      const media = document.getElementById('chat-menu-media-list');
+      if (media) {
+        const video = /\.(mp4|webm|mov)(?:$|\?)/i.test(message.image_url);
+        media.insertAdjacentHTML('afterbegin', `<a class="chat-menu-media-item" href="${escapeHtml(message.image_url)}" target="_blank" rel="noopener">${video ? `<video src="${escapeHtml(message.image_url)}" muted preload="metadata"></video><span class="chat-menu-media-play">&#9654;</span>` : `<img src="${escapeHtml(message.image_url)}" alt="Ảnh đã gửi" loading="lazy">`}</a>`);
+      }
+    }
     scrollToBottom();
   }
+}
+
+function renderChatSharedMedia(messages) {
+  const panel = document.getElementById('chat-menu-media-list');
+  if (!panel) return;
+  const items = messages.filter(message => message.image_url && !message.is_recalled).slice(-20).reverse();
+  panel.innerHTML = items.length ? items.map(message => {
+    const url = escapeHtml(message.image_url);
+    const video = /\.(mp4|webm|mov)(?:$|\?)/i.test(message.image_url);
+    return `<a class="chat-menu-media-item" href="${url}" target="_blank" rel="noopener">${video ? `<video src="${url}" muted preload="metadata"></video><span class="chat-menu-media-play">&#9654;</span>` : `<img src="${url}" alt="Ảnh đã gửi" loading="lazy">`}</a>`;
+  }).join('') : '<p class="chat-menu-empty">Hình, video mới nhất của trò chuyện sẽ xuất hiện tại đây</p>';
 }
 
 async function loadMoreMessages() {
@@ -519,18 +584,149 @@ async function loadMoreMessages() {
 }
 
 function setupChatSearch() {
+  const filterStrip = document.querySelector('.chat-filters');
+  document.getElementById('chat-filter-back')?.addEventListener('click', () => {
+    filterStrip?.scrollBy({ left: -180, behavior: 'smooth' });
+    document.body.classList.remove('chat-filters-moved');
+  });
+  document.getElementById('chat-filter-next')?.addEventListener('click', () => {
+    filterStrip?.scrollBy({ left: 180, behavior: 'smooth' });
+    document.body.classList.add('chat-filters-moved');
+  });
   const searchInput = document.getElementById('chat-search-input');
   if (!searchInput) return;
 
   searchInput.addEventListener('input', () => {
     applyConversationSearch();
   });
+  document.querySelectorAll('[data-chat-filter]').forEach(button => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('[data-chat-filter]').forEach(item => {
+        const active = item === button;
+        item.classList.toggle('active', active);
+        item.setAttribute('aria-selected', String(active));
+        });
+        document.querySelectorAll('[data-chat-filter-tag]').forEach(item => {
+          item.classList.remove('active');
+          item.setAttribute('aria-selected', 'false');
+        });
+        applyConversationSearch();
+    });
+  });
+}
+
+function updateChatTagFilters() {
+  const container = document.getElementById('chat-tag-filters');
+  if (!container) return;
+  const counts = {};
+  document.querySelectorAll('.chat-conv-item').forEach(item => {
+    getChatTags(item.id.replace('conv-item-', '')).forEach(tag => { counts[tag] = (counts[tag] || 0) + 1; });
+  });
+  container.innerHTML = Object.entries(counts).map(([tag, count]) => `<button type="button" class="chat-filter chat-tag-filter" data-chat-filter-tag="${escapeHtml(tag)}" role="tab" aria-selected="false"><i class="bi bi-tag-fill" style="color:${getChatTagColor(tag)}" aria-hidden="true"></i><span>${escapeHtml(tag)}</span><b>${count}</b></button>`).join('');
+  container.querySelectorAll('[data-chat-filter-tag]').forEach(button => button.addEventListener('click', () => {
+    document.querySelectorAll('[data-chat-filter]').forEach(item => { item.classList.remove('active'); item.setAttribute('aria-selected', 'false'); });
+    container.querySelectorAll('[data-chat-filter-tag]').forEach(item => { const active = item === button; item.classList.toggle('active', active); item.setAttribute('aria-selected', String(active)); });
+    applyConversationSearch();
+  }));
+}
+
+function getChatTagColor(tag) {
+  return ({
+    'Khách mới': '#F0325E',
+    'Hẹn gặp': '#306BD9',
+    'Đã chốt': '#12A154',
+    'Cần liên hệ 🔥': '#F0325E',
+    'Đang trả giá': '#FFD400',
+    'Tin rác / Bỏ qua': '#222222',
+    'Có thể Môi giới': '#F0325E',
+    'AI tư vấn': '#306BD9'
+  })[tag] || '#306BD9';
+}
+
+function setupChatTags() {
+  const popover = document.getElementById('chat-tags-popover');
+  const openButtons = document.querySelectorAll('#open-chat-tags');
+  if (!popover || !openButtons.length) return;
+  document.getElementById('chat-header-menu')?.addEventListener('click', event => {
+    event.stopPropagation();
+    const panel = document.getElementById('chat-header-menu-panel');
+    if (!activeConversationId) return PatuhiApp.showToast('Hãy chọn một đoạn chat trước.', 'warning');
+    const chatBox = document.getElementById('chat-box-wrapper');
+    const container = document.querySelector('.chat-page .chat-container');
+    if (panel && container && panel.parentElement !== container) container.appendChild(panel);
+    panel.hidden = !panel.hidden;
+    container?.classList.toggle('chat-menu-open', !panel.hidden);
+    if (!panel.hidden) {
+      const item = document.getElementById(`conv-item-${activeConversationId}`);
+      const avatar = item?.querySelector('img')?.src || '/uploads/avatars/default.png';
+      const name = item?.querySelector('.chat-profile-name')?.textContent || 'Người dùng';
+      document.getElementById('chat-menu-avatar').src = avatar;
+      document.getElementById('chat-menu-name').textContent = name;
+      document.getElementById('chat-menu-view-profile').onclick = () => { window.location.href = document.getElementById('chat-other-profile').href; };
+    }
+  });
+  document.addEventListener('click', () => {
+    const panel = document.getElementById('chat-header-menu-panel');
+    if (panel) panel.hidden = true;
+    document.querySelector('.chat-page .chat-container')?.classList.remove('chat-menu-open');
+  });
+  document.getElementById('chat-header-menu-panel')?.addEventListener('click', event => event.stopPropagation());
+  openButtons.forEach(open => open.addEventListener('click', event => {
+    event.stopPropagation();
+    if (!activeConversationId) return PatuhiApp.showToast('Hãy chọn một đoạn chat trước.', 'warning');
+    popover.hidden = !popover.hidden;
+    if (!popover.hidden) {
+      const saved = JSON.parse(localStorage.getItem(`chat-tags:${activeConversationId}`) || '[]');
+      popover.querySelectorAll('input').forEach(input => { input.checked = saved.includes(input.value); });
+    }
+  }));
+  popover.addEventListener('click', event => event.stopPropagation());
+  document.addEventListener('click', () => { popover.hidden = true; });
+  document.getElementById('save-chat-tags')?.addEventListener('click', () => {
+    const tags = [...popover.querySelectorAll('input:checked')].map(input => input.value);
+    localStorage.setItem(`chat-tags:${activeConversationId}`, JSON.stringify(tags));
+    updateChatTagFilters();
+    renderChatHeaderTags(activeConversationId);
+    const item = document.getElementById(`conv-item-${activeConversationId}`);
+    if (item) {
+      item.dataset.chatIgnored = String(tags.includes('Tin rác / Bỏ qua'));
+      item.querySelector('.chat-conversation-tags')?.remove();
+      if (tags.length) item.querySelector('.conversation-preview')?.insertAdjacentHTML('afterend', `<div class="chat-conversation-tags">${tags.map(tag => `<span class="chat-conversation-tag">${escapeHtml(tag)}</span>`).join('')}</div>`);
+    }
+    popover.hidden = true;
+    PatuhiApp.showToast('Đã lưu phân loại đoạn chat.', 'success');
+  });
+  document.getElementById('manage-chat-tags')?.addEventListener('click', () => {
+    popover.hidden = true;
+    document.getElementById('chat-label-drawer')?.removeAttribute('hidden');
+  });
+  document.getElementById('close-chat-label-drawer')?.addEventListener('click', () => document.getElementById('chat-label-drawer')?.setAttribute('hidden', ''));
+}
+
+function getChatTags(conversationId) {
+  try { return JSON.parse(localStorage.getItem(`chat-tags:${conversationId}`) || '[]'); }
+  catch { return []; }
+}
+
+function renderChatHeaderTags(conversationId) {
+  const container = document.getElementById('chat-header-tags');
+  if (!container) return;
+  container.innerHTML = getChatTags(conversationId).map(tag => `<span class="chat-header-tag">${escapeHtml(tag)}</span>`).join('');
 }
 
 function applyConversationSearch() {
   const keyword = document.getElementById('chat-search-input')?.value.trim().toLocaleLowerCase('vi') || '';
+  const filterButton = document.querySelector('[data-chat-filter].active');
+  const tagFilter = document.querySelector('[data-chat-filter-tag].active')?.dataset.chatFilterTag;
+  const filter = filterButton?.dataset.chatFilter || 'all';
   document.querySelectorAll('.chat-conv-item').forEach((item) => {
-    const matches = !keyword || item.textContent.toLocaleLowerCase('vi').includes(keyword);
+    const matchesSearch = !keyword || item.textContent.toLocaleLowerCase('vi').includes(keyword);
+    const matchesFilter = tagFilter
+      ? getChatTags(item.id.replace('conv-item-', '')).includes(tagFilter)
+      : filter === 'all'
+      || (filter === 'unread' && item.classList.contains('has-unread'))
+      || (filter === 'ignored' && item.dataset.chatIgnored === 'true');
+    const matches = matchesSearch && matchesFilter;
     item.classList.toggle('d-none', !matches);
   });
 }
@@ -674,6 +870,11 @@ function isChatPageMarkup(content) {
 
 function getConversationPreview(content) {
   if (isChatPageMarkup(content)) return 'Tin nhắn không khả dụng';
+  const attachment = parseProductAttachment(content);
+  if (attachment) {
+    const message = String(content).slice(attachment.start + attachment.length).trim();
+    return message || 'Đã gửi sản phẩm';
+  }
   return content || '...';
 }
 

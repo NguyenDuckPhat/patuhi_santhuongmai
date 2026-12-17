@@ -3,9 +3,10 @@ const initModels = require('../models');
 
 const getModels = () => initModels(getSequelize());
 
-const parseProductId = (value) => {
+const parseId = (value) => {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
   const id = Number(value);
-  return Number.isInteger(id) && id > 0 ? id : null;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
 // Loại bỏ thẻ HTML và ký tự điều khiển để chặn XSS trước khi lưu vào database.
@@ -21,7 +22,7 @@ const sanitizeContent = (value) => {
 // 1. Danh sách bình luận công khai: chỉ APPROVED và chỉ thuộc sản phẩm đang xem.
 const listComments = async (req, res) => {
   try {
-    const productId = parseProductId(req.params.id);
+    const productId = parseId(req.params.id);
     if (!productId) {
       return res.status(400).json({ success: false, message: 'ID sản phẩm không hợp lệ.' });
     }
@@ -41,13 +42,24 @@ const listComments = async (req, res) => {
       });
     }
 
-    const where = { product_id: productId, status: 'APPROVED' };
+    const where = { product_id: productId, status: 'APPROVED', parent_id: null };
+    const userInclude = () => ({ model: User, as: 'user', attributes: ['id', 'username', 'full_name', 'avatar'] });
     const [total, comments] = await Promise.all([
       Comment.count({ where }),
       Comment.findAll({
         where,
-        include: [{ model: User, as: 'user', attributes: ['id', 'username', 'full_name', 'avatar'] }],
-        order: [['created_at', 'DESC']],
+        include: [
+          userInclude(),
+          {
+            model: Comment,
+            as: 'replies',
+            where: { product_id: productId, status: 'APPROVED' },
+            include: [userInclude()],
+            separate: true,
+            order: [['created_at', 'ASC'], ['id', 'ASC']]
+          }
+        ],
+        order: [['created_at', 'DESC'], ['id', 'DESC']],
         limit: 100
       })
     ]);
@@ -65,15 +77,28 @@ const listComments = async (req, res) => {
 // 2. Gửi bình luận mới: luôn PENDING, user_id/product_id lấy từ phiên & URL.
 const createComment = async (req, res) => {
   try {
-    const productId = parseProductId(req.params.id);
+    const productId = parseId(req.params.id);
     if (!productId) {
       return res.status(400).json({ success: false, message: 'ID sản phẩm không hợp lệ.' });
+    }
+
+    const rawParentId = req.body?.parent_id;
+    const isReply = rawParentId != null;
+    const parentId = isReply ? parseId(rawParentId) : null;
+    if (isReply && !parentId) {
+      return res.status(400).json({ success: false, message: 'ID bình luận cần trả lời không hợp lệ.' });
     }
 
     const { Comment, Product, Order } = getModels();
     const product = await Product.findByPk(productId, { attributes: ['id', 'status', 'user_id'] });
     if (!product) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy sản phẩm này.' });
+    }
+    if (!isReply && Number(req.user.id) === Number(product.user_id)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn không thể bình luận hoặc đánh giá tin đăng của mình.'
+      });
     }
     if (product.status !== 'approved' && req.user.role !== 'admin') {
       return res.status(403).json({
@@ -82,22 +107,34 @@ const createComment = async (req, res) => {
       });
     }
 
+    if (isReply) {
+      const parent = await Comment.findOne({
+        where: { id: parentId, product_id: productId, parent_id: null, status: 'APPROVED' },
+        attributes: ['id']
+      });
+      if (!parent) {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy bình luận để trả lời.' });
+      }
+    }
+
     const content = sanitizeContent(req.body && req.body.content);
+    const contentLabel = isReply ? 'Nội dung trả lời' : 'Nội dung bình luận';
     if (!content) {
-      return res.status(400).json({ success: false, message: 'Nội dung bình luận không được để trống.' });
+      return res.status(400).json({ success: false, message: `${contentLabel} không được để trống.` });
     }
     if (content.length > 1000) {
-      return res.status(400).json({ success: false, message: 'Nội dung bình luận tối đa 1000 ký tự.' });
+      return res.status(400).json({ success: false, message: `${contentLabel} tối đa 1000 ký tự.` });
     }
 
     const inputRating = req.body?.rating;
+    const rawOrderId = req.body?.order_id;
+    if (isReply && (inputRating != null || (rawOrderId != null && rawOrderId !== ''))) {
+      return res.status(400).json({ success: false, message: 'Câu trả lời không kèm điểm đánh giá hoặc đơn hàng.' });
+    }
     let rating = null;
     if (inputRating != null) {
       if (!Number.isInteger(inputRating) || inputRating < 1 || inputRating > 5) {
         return res.status(400).json({ success: false, message: 'Điểm đánh giá phải từ 1 đến 5 sao.' });
-      }
-      if (req.user.id === product.user_id) {
-        return res.status(403).json({ success: false, message: 'Bạn không thể tự đánh giá tin đăng của mình.' });
       }
       rating = inputRating;
     }
@@ -105,7 +142,6 @@ const createComment = async (req, res) => {
     // Đánh giá từ đơn hàng: chỉ khi có order_id hợp lệ và có điểm sao.
     // Không truyền order_id thì vẫn là bình luận sản phẩm bình thường như cũ.
     let linkedOrder = null;
-    const rawOrderId = req.body && req.body.order_id;
     if (rawOrderId != null && rawOrderId !== '') {
       const orderId = Number(rawOrderId);
       if (!Number.isInteger(orderId) || orderId <= 0) {
@@ -140,6 +176,7 @@ const createComment = async (req, res) => {
     const comment = await Comment.create({
       product_id: productId,
       user_id: req.user.id,
+      parent_id: parentId,
       order_id: linkedOrder ? linkedOrder.id : null,
       content,
       rating,
@@ -148,13 +185,16 @@ const createComment = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: 'Bình luận của bạn đã được gửi thành công và đang chờ quản trị viên xét duyệt.',
+      message: isReply
+        ? 'Câu trả lời của bạn đã được gửi thành công và đang chờ quản trị viên xét duyệt.'
+        : 'Bình luận của bạn đã được gửi thành công và đang chờ quản trị viên xét duyệt.',
       data: {
         comment: {
           id: comment.id,
+          parent_id: comment.parent_id,
           order_id: comment.order_id,
           status: comment.status,
-          created_at: comment.created_at
+          created_at: comment.createdAt || comment.created_at
         }
       }
     });

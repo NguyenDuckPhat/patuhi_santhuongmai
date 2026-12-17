@@ -23,7 +23,7 @@ Hệ thống Website & RESTful API hoàn chỉnh xây dựng bằng **Node.js, E
 12. ✅ **Tìm kiếm sản phẩm**: Tham số `?q=...` tìm kiếm trong tiêu đề và mô tả sản phẩm.
 13. ✅ **Lọc sản phẩm theo danh mục, giá**: Tham số `?category_id=...`, `?min_price=...`, `?max_price=...`, `?condition=...`, `?location=...`.
 14. ✅ **Đăng tin bán sản phẩm**: `POST /api/products`, hỗ trợ tải lên tối đa 5 hình ảnh qua Multer, lưu vào `public/uploads/products/`. Tin mới của thành viên có trạng thái `pending` chờ duyệt.
-15. ✅ **Sửa thông tin tin đăng**: `PUT /api/products/:id`, chỉ chủ sở hữu hoặc admin mới có quyền sửa, hỗ trợ thêm ảnh mới và xóa ảnh cũ.
+15. ✅ **Sửa thông tin tin đăng**: `PUT /api/products/:id`, chỉ chủ sở hữu hoặc admin mới có quyền sửa, hỗ trợ thêm ảnh mới và xóa ảnh cũ. Thành viên gửi cập nhật sẽ chuyển tin về `pending`, xóa lý do từ chối cũ và tạm ngừng công khai cho đến khi admin duyệt; chủ tin và admin vẫn xem được nội dung chờ duyệt.
 16. ✅ **Xóa tin đăng**: `DELETE /api/products/:id`, xóa bản ghi trong DB và tự động dọn dẹp các file ảnh vật lý trên ổ cứng.
 17. ✅ **Quản lý hình ảnh sản phẩm**: Tải nhiều ảnh qua Multer, gán ảnh chính (`is_primary`), xóa ảnh khi sửa hoặc xóa tin.
 18. ✅ **Quản lý trạng thái tin đăng**: `PATCH /api/products/:id/status` (`pending`, `approved`, `rejected`, `sold`, `hidden`). Thành viên có thể đổi sang `sold` hoặc `hidden`.
@@ -47,6 +47,19 @@ Hệ thống Website & RESTful API hoàn chỉnh xây dựng bằng **Node.js, E
     - Bộ kiểm thử tự động `test/test-api.js` và `test/test-product-violations.js` kiểm tra các API và luồng tự động khóa tài khoản vi phạm.
     - Giao diện web hoàn chỉnh, trực quan, chạy trực tiếp tại `http://localhost:3000`.
 36. ✅ **Tự động khóa tài khoản vi phạm**: Khi admin gỡ/xóa đủ số sản phẩm đã bị báo cáo, hệ thống cộng dồn số lần vi phạm và khóa tài khoản tự động. Mặc định ngưỡng là 5 sản phẩm, có thể đổi bằng `PRODUCT_VIOLATION_BAN_THRESHOLD`.
+37. ✅ **Dịch vụ quảng bá và gói người bán**: So sánh gói, thanh toán demo, kích hoạt tự động và lịch sử dịch vụ; hỗ trợ đẩy tin, tin nổi bật, VIP, PRO, gian hàng chuyên nghiệp và banner.
+38. ✅ **Chuông thông báo trên navbar**: Người dùng đã đăng nhập nhận thông báo khi có người theo dõi hoặc bình luận trên tin đăng được Admin duyệt. Danh sách hiển thị người tương tác, nội dung xem trước, thời gian và số chưa đọc; hỗ trợ phân trang, đọc tất cả, mở hồ sơ/bài viết và cập nhật qua Socket.io. Thông báo và trạng thái đã đọc được lưu trong cơ sở dữ liệu; bảng mới tự tạo khi khởi động máy chủ. API: `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/:id/read`, `PATCH /api/notifications/read-all`. Kiểm thử riêng bằng `npm run test:notifications`.
+
+### Dịch vụ quảng bá & gói người bán
+
+- Đăng tin thông thường: **miễn phí**.
+- Quảng cáo bài đăng có ba gói: **Basic** (đẩy tin lên đầu, **5.000đ/lượt**), **Pro** (tin nổi bật, **10.000đ/ngày**) và **Pro Max** (tin VIP, **30.000đ/7 ngày**). Chọn tin đăng đã được duyệt trước khi chọn gói tại `/services`.
+- Gói người bán PRO: **99.000đ/tháng**; Gian hàng chuyên nghiệp: **199.000đ/tháng**.
+- Banner quảng cáo trang chủ: **500.000đ/tháng** (nhập tiêu đề, URL ảnh và liên kết đích).
+- Thanh toán tại `/services`: chọn gói và thời lượng → **Tiếp tục thanh toán** → xem số tiền, tài khoản mô phỏng và nội dung chuyển khoản → **Tôi đã chuyển khoản**. Hệ thống xác nhận và kích hoạt dịch vụ ngay, không cần Admin duyệt. Đây là **thanh toán demo, không cần chuyển tiền thật**.
+- Đơn mới ở trạng thái **Chờ thanh toán** và có thể mở lại từ **Lịch sử dịch vụ** sau khi tải lại trang. Xác nhận lại cùng một đơn không kích hoạt hoặc cộng thời hạn hai lần; mua thêm một đơn mới sẽ nối tiếp thời hạn gói hiện có.
+- Tin VIP/nổi bật được gắn nhãn và ưu tiên trong danh sách; đẩy tin cập nhật vị trí ở danh sách mới nhất. PRO/gian hàng chuyên nghiệp hiển thị huy hiệu trên hồ sơ người bán; banner đã duyệt chạy trên trang chủ trong thời hạn.
+- API: `GET /api/promotions/services`, `POST /api/promotions/purchases`, `POST /api/promotions/purchases/:id/confirm-payment` (chỉ chủ giao dịch), `GET /api/promotions/mine`, `GET /api/promotions/banners`; Admin theo dõi bằng `GET /api/admin/promotions` và có thể xử lý thủ công bằng `PATCH /api/admin/promotions/:id/review`.
 
 ### Tự động khóa người bán vi phạm
 
@@ -91,6 +104,34 @@ Mở trình duyệt truy cập:
 👉 **Trang chủ giao diện người dùng**: [http://localhost:3000](http://localhost:3000)  
 👉 **Trang Quản Trị Admin**: [http://localhost:3000/admin](http://localhost:3000/admin)
 
+### Google reCAPTCHA cho đăng nhập và tạo tài khoản
+
+Tạo bộ khóa tại [Google reCAPTCHA Admin](https://www.google.com/recaptcha/admin/create), chọn **reCAPTCHA v2 → “I'm not a robot” Checkbox** và đăng ký tên miền sử dụng (thêm `localhost` để chạy trên máy). Thêm vào `.env` rồi khởi động lại server:
+
+```dotenv
+RECAPTCHA_SITE_KEY=your_site_key
+RECAPTCHA_SECRET_KEY=your_secret_key
+```
+
+Hai form `/login` và `/register` sẽ hiển thị ô xác minh. Server xác minh token với Google trước khi xử lý đăng nhập/đăng ký; xác minh thất bại, hết hạn hoặc lỗi kết nối đều bị từ chối. Secret Key chỉ dùng ở server. Bật kiểm tra tên miền trong phần cài đặt khóa trên Google; khóa reCAPTCHA khác với khóa Google OAuth.
+
+Quản trị viên có thể vào **Admin → Cài đặt → Google reCAPTCHA**, chọn **Bật reCAPTCHA** rồi **Lưu cài đặt**. Trạng thái được lưu trong database, giữ nguyên sau khi khởi động lại server và có hiệu lực ngay cho cả API đăng nhập lẫn đăng ký. Người dùng đang mở form cần tải lại trang. Chỉ admin được xem/sửa cài đặt này; không thể bật khi chưa có đủ hai khóa. Bảng `site_settings` được tạo tự động khi khởi động server.
+
+Trước khi admin lưu lần đầu: ở development/test, để trống cả hai khóa thì reCAPTCHA tắt; có khóa hoặc `NODE_ENV=production` thì mặc định bật. Cài đặt đã lưu của admin được ưu tiên ở mọi môi trường, kể cả production. Luồng đăng nhập Google OAuth vẫn dùng xác thực của Google riêng.
+
+Kiểm thử phần xác minh bằng `node --test test/test-recaptcha.js`.
+
+### AI tư vấn & tìm sản phẩm
+
+Widget AI xuất hiện ở góc dưới bên phải trên các trang dành cho người dùng. Để bật trả lời AI, tạo Gemini API key tại [Google AI Studio](https://aistudio.google.com/app/apikey), thêm vào file `.env` rồi khởi động lại server:
+
+```dotenv
+GEMINI_API_KEY=your_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+AI phân tích nhu cầu; backend mới truy vấn sản phẩm đang được duyệt và còn hàng để trả kết quả. Không đặt API key trong JavaScript frontend. Hạn mức miễn phí tùy theo model và chính sách hiện hành của Google.
+
 ---
 
 ## 🔑 Tài Khoản Dùng Thử Mẫu (Được Tự Động Nạp Sẵn)
@@ -115,4 +156,16 @@ Bộ kiểm thử bao gồm các API hiện có và luồng tự động khóa n
 
 ```bash
 npm run test:moderation
+```
+
+Kiểm thử dịch vụ, thanh toán demo, chống xác nhận trùng và gia hạn:
+
+```bash
+npm run test:services
+```
+
+Kiểm thử cập nhật tin ở mọi trạng thái, chờ duyệt, quyền xem nội dung và thay ảnh:
+
+```bash
+npm run test:product-updates
 ```

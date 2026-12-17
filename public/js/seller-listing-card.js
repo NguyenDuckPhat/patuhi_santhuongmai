@@ -16,7 +16,7 @@ function createSellerListingCard(product) {
         </div>
       </div>
       <div class="seller-ad-info">
-        <div class="seller-ad-summary"><p class="seller-ad-title"></p><p class="seller-ad-price"></p></div>
+        <div class="seller-ad-summary"><p class="seller-ad-title"></p><p class="seller-ad-price"></p><div class="d-flex gap-1 mt-1" data-promotion-badges></div></div>
         <div class="seller-ad-location"><span></span><svg class="seller-ad-icon" viewBox="0 0 24 24" width="1em" height="1em" fill="none" aria-hidden="true"><use href="#icon-4"/></svg></div>
       </div>
     </a>
@@ -36,6 +36,15 @@ function createSellerListingCard(product) {
   image.src = primaryImage?.image_url || placeholder;
   card.querySelector('.seller-ad-title').textContent = product.title;
   card.querySelector('.seller-ad-title').title = product.title;
+  const sellerMembershipBadge = product.seller_membership?.badge;
+  if (sellerMembershipBadge && sellerMembershipBadge !== 'Thường') {
+    card.querySelector('[data-promotion-badges]').insertAdjacentHTML('afterbegin', `<span class="badge bg-primary">${sellerMembershipBadge}</span>`);
+  }
+  const now = new Date();
+  const promotionBadges = card.querySelector('[data-promotion-badges]');
+  if (product.is_out_of_stock) promotionBadges.insertAdjacentHTML('beforeend', '<span class="badge bg-secondary">Đã hết hàng</span>');
+  if (product.vip_until && new Date(product.vip_until) > now) promotionBadges.insertAdjacentHTML('beforeend', '<span class="badge bg-danger">VIP</span>');
+  if (product.featured_until && new Date(product.featured_until) > now) promotionBadges.insertAdjacentHTML('beforeend', '<span class="badge bg-warning text-dark">Nổi bật</span>');
   card.querySelector('.seller-ad-price').textContent = product.price == null
     ? 'Thương lượng' : `${new Intl.NumberFormat('vi-VN').format(Number(product.price))} đ`;
   card.querySelector('.seller-ad-time').textContent = product.status === 'sold'

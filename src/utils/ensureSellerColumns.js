@@ -17,4 +17,17 @@ module.exports = async (sequelize) => {
     });
     await queryInterface.addIndex('comments', ['order_id'], { name: 'idx_comments_order' }).catch(() => {});
   }
+  if (!comments.parent_id) {
+    await queryInterface.addColumn('comments', 'parent_id', {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: { model: 'comments', key: 'id' },
+      onDelete: 'CASCADE',
+      onUpdate: 'CASCADE'
+    });
+  }
+  const indexes = await queryInterface.showIndex('comments');
+  if (!indexes.some(index => index.name === 'idx_comments_parent')) {
+    await queryInterface.addIndex('comments', ['parent_id'], { name: 'idx_comments_parent' });
+  }
 };

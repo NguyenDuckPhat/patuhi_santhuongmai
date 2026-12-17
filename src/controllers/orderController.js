@@ -142,8 +142,11 @@ const createOrder = async (req, res) => {
       });
 
       if (!product) throw httpError(404, 'Sản phẩm không tồn tại.');
-      if (product.status !== 'approved') {
+      if (product.status !== 'approved' || product.quota_hidden) {
         throw httpError(400, 'Sản phẩm hiện không được phép đặt hàng.');
+      }
+      if (product.is_out_of_stock) {
+        throw httpError(409, 'Sản phẩm đã hết hàng hoặc người bán đã ngừng bán. Vui lòng chọn sản phẩm khác.');
       }
       if (Number(product.user_id) === Number(req.user.id)) {
         throw httpError(400, 'Không thể đặt hàng tin đăng của chính bạn.');

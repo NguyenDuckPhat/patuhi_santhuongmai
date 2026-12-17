@@ -92,9 +92,16 @@ const getMyListings = async (req, res) => {
     const { Product, ProductImage, Category } = getModels();
 
     const where = { user_id: req.user.id };
-    if (status) {
+    if (status === 'out_of_stock') {
+      where.status = 'approved';
+      where.is_out_of_stock = true;
+    } else if (status) {
       where.status = status;
+      if (status === 'approved') where.is_out_of_stock = false;
     }
+
+    if (req.query.quota_hidden === 'true') where.quota_hidden = true;
+    else if (req.query.quota_hidden !== 'all') where.quota_hidden = false;
 
     const offset = (page - 1) * limit;
 

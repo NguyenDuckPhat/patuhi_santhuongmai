@@ -18,6 +18,10 @@ module.exports = (sequelize) => {
         type: DataTypes.INTEGER,
         allowNull: false
       },
+      parent_id: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+      },
       // Liên kết với đơn hàng đã mua để tính số đơn "chưa đánh giá".
       // Null với bình luận thông thường trên trang sản phẩm.
       order_id: {

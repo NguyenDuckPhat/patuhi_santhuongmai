@@ -90,9 +90,9 @@ const PatuhiApp = {
               </li>
               <li><a class="dropdown-item py-2" href="/profile"><i class="bi bi-person me-2 text-primary"></i>Trang cá nhân & Tin đăng</a></li>
               <li><a class="dropdown-item py-2" href="/favorites"><i class="bi bi-heart me-2 text-danger"></i>Danh sách yêu thích</a></li>
+              <li><a class="dropdown-item py-2" href="/membership"><i class="bi bi-gem me-2 text-warning"></i>Hội viên & dịch vụ quảng bá</a></li>
+              <li><a class="dropdown-item py-2" href="/services"><i class="bi bi-megaphone me-2 text-success"></i>Dịch vụ quảng cáo tin đăng</a></li>
               <li><a class="dropdown-item py-2" href="/my-reports"><i class="bi bi-flag me-2 text-warning"></i>Lịch sử báo cáo tin</a></li>
-              <li><a class="dropdown-item py-2" href="/profile?tab=buy-orders"><i class="bi bi-bag-check me-2 text-success"></i>Đơn hàng của tôi</a></li>
-              <li><a class="dropdown-item py-2" href="/profile?tab=sell-orders"><i class="bi bi-box-seam me-2 text-warning"></i>Quản lý đơn hàng</a></li>
               ${isAdmin ? `<li><hr class="dropdown-divider my-1"></li><li><a class="dropdown-item py-2 text-danger fw-bold" href="/admin"><i class="bi bi-shield-check me-2"></i>Bảng Quản Trị Admin</a></li>` : ''}
               <li><hr class="dropdown-divider my-1"></li>
               <li><button class="dropdown-item py-2 text-danger" onclick="PatuhiApp.logout()"><i class="bi bi-box-arrow-right me-2"></i>Đăng xuất</button></li>
@@ -669,4 +669,15 @@ const PatuhiApp = {
 
 document.addEventListener('DOMContentLoaded', () => {
   PatuhiApp.init();
+
+  // Trợ lý AI chỉ xuất hiện ở trang chủ.
+  if (window.location.pathname === '/') {
+    const style = document.createElement('link');
+    style.rel = 'stylesheet';
+    style.href = '/css/ai-chat.css';
+    document.head.appendChild(style);
+    const script = document.createElement('script');
+    script.src = '/js/ai-chat.js';
+    document.body.appendChild(script);
+  }
 });

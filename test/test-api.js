@@ -14,6 +14,7 @@ const ensureProductMetadataColumns = require('../src/utils/ensureProductMetadata
 const ensureUserMetadataColumns = require('../src/utils/ensureUserMetadataColumns');
 const ensureSellerColumns = require('../src/utils/ensureSellerColumns');
 const ensureMessageColumns = require('../src/utils/ensureMessageColumns');
+const ensureMembershipData = require('../src/utils/ensureMembershipData');
 
 let server;
 let baseUrl;
@@ -66,6 +67,7 @@ const runTests = async () => {
     await ensureUserMetadataColumns(sequelize);
     await ensureSellerColumns(sequelize);
     await ensureMessageColumns(sequelize);
+    await ensureMembershipData(sequelize);
 
     // Remove orphan categories left behind by older runs of this API test.
     const categoriesBeforeSeed = await models.Category.findAll({ attributes: ['id', 'name'] });
@@ -104,6 +106,16 @@ const runTests = async () => {
       console.error('Lỗi JavaScript trang chat:', error.message);
     }
     assert(chatScriptLoads, 'Trang chat phục vụ JavaScript hợp lệ, trình duyệt có thể khởi tạo');
+    const servicesPage = await request('GET', '/services');
+    const servicesScript = await request('GET', '/js/services.js');
+    let servicesScriptLoads = false;
+    try {
+      new Script(servicesScript.data, { filename: 'services.js' });
+      servicesScriptLoads = servicesScript.status === 200;
+    } catch (error) {
+      console.error('Lỗi JavaScript trang dịch vụ:', error.message);
+    }
+    assert(servicesPage.status === 200 && servicesPage.data.includes('Dịch vụ quảng bá') && servicesScriptLoads, 'Trang dịch vụ người bán và JavaScript được phục vụ hợp lệ');
 
     // ----------------------------------------------------
     // TEST 2: Đăng ký tài khoản (Requirement 5)
@@ -198,6 +210,18 @@ const runTests = async () => {
     assert(categoriesRes.status === 200 && categoriesRes.data.data.categories.length > 0, '10. Xem danh sách danh mục sản phẩm');
     const firstCat = categoriesRes.data.data.categories[0];
 
+    const invalidPrices = [-1000, -1, '', 'abc', null, true];
+    for (const price of invalidPrices) {
+      const invalidProductRes = await request('POST', '/api/products', {
+        title: 'Tin đăng có giá không hợp lệ', category_id: firstCat.id,
+        price, description: 'Mô tả kiểm thử giá sản phẩm không hợp lệ.', location: 'Hà Nội'
+      }, memberToken);
+      assert(
+        invalidProductRes.status === 400 && invalidProductRes.data.errors?.some(error => error.field === 'price'),
+        `Từ chối giá bán không hợp lệ khi đăng tin (${String(price)})`
+      );
+    }
+
     const productsRes = await request('GET', '/api/products');
     assert(productsRes.status === 200 && Array.isArray(productsRes.data.data.products), '11. Xem danh sách sản phẩm');
 
@@ -206,6 +230,8 @@ const runTests = async () => {
 
     const filterRes = await request('GET', `/api/products?category_id=${firstCat.id}&min_price=1000000`);
     assert(filterRes.status === 200, '13. Lọc sản phẩm theo danh mục và khoảng giá');
+    const negativeFilterRes = await request('GET', '/api/products?min_price=-1');
+    assert(negativeFilterRes.status === 400, 'Không cho phép lọc theo giá âm');
 
     // ----------------------------------------------------
     // TEST 7: Đăng tin, Sửa, Đổi trạng thái tin (Requirements 14, 15, 18)
@@ -243,6 +269,18 @@ const runTests = async () => {
     }, memberToken);
     assert(updateProdRes.status === 200 && parseFloat(updateProdRes.data.data.product.price) === 850000 && updateProdRes.data.data.product.model === 'K8 Max' && updateProdRes.data.data.product.condition === 'other' && updateProdRes.data.data.product.condition_detail === 'Trầy nhẹ ở cạnh bên', '16. Sửa thông tin hãng/model và tình trạng khác tin đăng');
 
+    const invalidPriceUpdate = await request('PUT', `/api/products/${createdProductId}`, { price: -1000 }, memberToken);
+    const arbitraryPriceUpdate = await request('PUT', `/api/products/${createdProductId}`, { price: 1001 }, memberToken);
+    const updatedProduct = await models.Product.findByPk(createdProductId);
+    assert(
+      invalidPriceUpdate.status === 400 && arbitraryPriceUpdate.status === 200 && Number(updatedProduct.price) === 1001,
+      'API từ chối giá âm và cho phép giá bất kỳ khi sửa tin'
+    );
+
+    const approveBeforeSale = await request('PATCH', `/api/admin/products/${createdProductId}/review`, {
+      action: 'approve'
+    }, adminToken);
+    assert(approveBeforeSale.status === 200, 'Tin đăng phải được admin duyệt trước khi đánh dấu đã bán');
     const statusProdRes = await request('PATCH', `/api/products/${createdProductId}/status`, {
       status: 'sold'
     }, memberToken);
@@ -390,6 +428,56 @@ const runTests = async () => {
       action: 'approve'
     }, adminToken);
     assert(reviewRes.status === 200 && reviewRes.data.data.product.status === 'approved', '27. Duyệt tin đăng (Admin)');
+
+    const serviceCatalog = await request('GET', '/api/promotions/services');
+    const servicePrices = Object.fromEntries((serviceCatalog.data.data.services || []).map(service => [service.code, service.price]));
+    assert(
+      serviceCatalog.status === 200 && serviceCatalog.data.data.freeListing.price === 0 &&
+      servicePrices.bump_listing === 5000 && servicePrices.featured_listing === 10000 &&
+      servicePrices.vip_listing === 30000 && servicePrices.seller_pro === 99000 &&
+      servicePrices.professional_store === 199000 && servicePrices.banner_ad === 500000,
+      'Bảng giá đăng tin miễn phí và 6 dịch vụ quảng bá/gói bán hàng'
+    );
+    const unauthenticatedPurchase = await request('POST', '/api/promotions/purchases', { service_code: 'seller_pro' });
+    const invalidServiceQuantity = await request('POST', '/api/promotions/purchases', { service_code: 'bump_listing', product_id: createdProductId, quantity: 2 }, memberToken);
+    assert(unauthenticatedPurchase.status === 401 && invalidServiceQuantity.status === 400, 'Yêu cầu mua dịch vụ cần đăng nhập và kiểm tra số lượng');
+
+    const bumpRequest = await request('POST', '/api/promotions/purchases', { service_code: 'bump_listing', product_id: createdProductId }, memberToken);
+    const featuredRequest = await request('POST', '/api/promotions/purchases', { service_code: 'featured_listing', product_id: createdProductId, quantity: 2 }, memberToken);
+    const proRequest = await request('POST', '/api/promotions/purchases', { service_code: 'seller_pro' }, memberToken);
+    const bannerRequest = await request('POST', '/api/promotions/purchases', {
+      service_code: 'banner_ad', campaign_title: 'Chiến dịch kiểm thử',
+      campaign_image_url: 'https://example.com/patuhi-banner.jpg', campaign_target_url: 'https://example.com'
+    }, memberToken);
+    const invalidBannerRequest = await request('POST', '/api/promotions/purchases', { service_code: 'banner_ad', campaign_title: 'Thiếu thông tin' }, memberToken);
+    assert(
+      bumpRequest.status === 201 && Number(bumpRequest.data.data.purchase.amount) === 5000 &&
+      featuredRequest.status === 201 && Number(featuredRequest.data.data.purchase.amount) === 20000 &&
+      proRequest.status === 201 && Number(proRequest.data.data.purchase.amount) === 99000 &&
+      bannerRequest.status === 201 && invalidBannerRequest.status === 400,
+      'Tạo yêu cầu đẩy tin, nổi bật, PRO và banner đúng giá'
+    );
+    const pendingServiceRequests = await request('GET', '/api/admin/promotions?status=pending', null, adminToken);
+    const memberServiceRequests = await request('GET', '/api/promotions/mine', null, memberToken);
+    assert(
+      pendingServiceRequests.status === 200 && pendingServiceRequests.data.data.purchases.length >= 4 &&
+      memberServiceRequests.status === 200 && memberServiceRequests.data.data.purchases.length >= 4,
+      'Người bán và quản trị viên xem được lịch sử yêu cầu dịch vụ'
+    );
+    const approveBump = await request('PATCH', `/api/admin/promotions/${bumpRequest.data.data.purchase.id}/review`, { action: 'approve' }, adminToken);
+    const approveFeatured = await request('PATCH', `/api/admin/promotions/${featuredRequest.data.data.purchase.id}/review`, { action: 'approve' }, adminToken);
+    const approvePro = await request('PATCH', `/api/admin/promotions/${proRequest.data.data.purchase.id}/review`, { action: 'approve' }, adminToken);
+    const approveBanner = await request('PATCH', `/api/admin/promotions/${bannerRequest.data.data.purchase.id}/review`, { action: 'approve' }, adminToken);
+    const promotedProduct = await models.Product.findByPk(createdProductId);
+    const sellerWithPro = await request('GET', `/api/users/${memberUser.id}/seller`);
+    const activeBanner = await request('GET', '/api/promotions/banners');
+    assert(
+      approveBump.status === 200 && approveFeatured.status === 200 && approvePro.status === 200 && approveBanner.status === 200 &&
+      promotedProduct.bumped_at && new Date(promotedProduct.featured_until) > new Date() &&
+      sellerWithPro.data.data.active_services.some(service => service.code === 'seller_pro') &&
+      activeBanner.data.data.banners.some(banner => banner.id === bannerRequest.data.data.purchase.id),
+      'Admin xác nhận và hệ thống kích hoạt đẩy tin, tin nổi bật, PRO và banner'
+    );
 
     // Quản lý người dùng & Khóa tài khoản
     const usersAdminRes = await request('GET', '/api/admin/users', null, adminToken);

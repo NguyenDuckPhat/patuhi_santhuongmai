@@ -7,7 +7,7 @@
   <title>Tổng quan — Patuhi Admin</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="/css/admin.css">
+  <link rel="stylesheet" href="/css/admin.css?v=date-filter-1">
 </head>
 <body class="admin-body">
   <a class="admin-skip-link" href="#admin-main">Đến nội dung chính</a>
@@ -31,6 +31,9 @@
       <div class="admin-nav-label">KIỂM DUYỆT NỘI DUNG</div>
       <button class="admin-nav-item" id="tab-btn-reports" data-admin-tab="reports" aria-controls="admin-tab-reports"><i class="bi bi-flag" aria-hidden="true"></i><span>Báo cáo vi phạm</span><span class="admin-nav-count tone-rose" id="badge-pending-reports">—</span></button>
       <button class="admin-nav-item" id="tab-btn-comments" data-admin-tab="comments" aria-controls="admin-tab-comments"><i class="bi bi-chat-square-text" aria-hidden="true"></i><span>Bình luận</span><span class="admin-nav-count" id="badge-pending-comments">—</span></button>
+      <button class="admin-nav-item" id="tab-btn-promotions" data-admin-tab="promotions" aria-controls="admin-tab-promotions"><i class="bi bi-stars" aria-hidden="true"></i><span>Dịch vụ & thanh toán</span></button>
+      <button class="admin-nav-item" id="tab-btn-membership" data-admin-tab="membership" aria-controls="admin-tab-membership"><i class="bi bi-gem" aria-hidden="true"></i><span>Hội viên & doanh thu</span></button>
+      <button class="admin-nav-item" id="tab-btn-settings" data-admin-tab="settings" aria-controls="admin-tab-settings"><i class="bi bi-gear" aria-hidden="true"></i><span>Cài đặt</span></button>
     </nav>
 
     <div class="admin-sidebar-bottom">
@@ -71,7 +74,18 @@
         </div>
         <div class="admin-overview-bottom">
           <section class="admin-panel"><div class="admin-panel-heading"><div><h2>Danh mục nổi bật</h2><p>Phân bổ tin đăng theo danh mục.</p></div><span class="admin-panel-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span></div><div class="admin-category-chart" id="admin-category-chart"></div></section>
-          <section class="admin-panel"><div class="admin-panel-heading"><div><h2>Trạng thái tin đăng</h2><p>Tổng hợp toàn bộ nội dung trên sàn.</p></div></div><div class="admin-status-chart" id="admin-status-chart"></div></section>
+          <section class="admin-panel" aria-labelledby="admin-status-title">
+            <div class="admin-panel-heading"><div><h2 id="admin-status-title">Trạng thái tin đăng</h2><p>Tổng hợp toàn bộ nội dung trên sàn.</p></div></div>
+            <form id="product-status-date-form" class="admin-date-filter" novalidate>
+              <div class="admin-date-field"><label for="product-status-from-date">Từ ngày</label><input type="date" class="form-control" id="product-status-from-date" min="0001-01-01" max="9999-12-31" lang="vi" aria-describedby="product-status-date-hint product-status-date-error"></div>
+              <div class="admin-date-field"><label for="product-status-to-date">Đến ngày</label><input type="date" class="form-control" id="product-status-to-date" min="0001-01-01" max="9999-12-31" lang="vi" aria-describedby="product-status-date-hint product-status-date-error"></div>
+              <div class="admin-date-filter-actions"><button type="submit" class="btn admin-btn-primary" id="product-status-apply"><i class="bi bi-funnel" aria-hidden="true"></i>Xem dữ liệu</button><button type="button" class="btn admin-btn-secondary" id="product-status-reset"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div>
+              <p class="admin-date-filter-hint" id="product-status-date-hint">Theo ngày đăng tin (giờ Việt Nam). Để trống ngày để xem toàn bộ thời gian.</p>
+              <p class="admin-date-filter-error" id="product-status-date-error" role="alert" hidden></p>
+            </form>
+            <p class="admin-status-range" id="product-status-range" role="status" aria-live="polite">Toàn bộ thời gian</p>
+            <div class="admin-status-chart" id="admin-status-chart" aria-busy="false"></div>
+          </section>
         </div>
       </section>
 
@@ -79,6 +93,7 @@
         <div class="admin-panel admin-list-panel">
           <div class="admin-panel-heading"><div><h2>Danh sách tin đăng <span class="admin-count-label" id="pending-result-count">—</span></h2><p>Kiểm tra thông tin và duyệt nội dung trước khi hiển thị.</p></div><span class="admin-panel-icon"><i class="bi bi-bag-check" aria-hidden="true"></i></span></div>
           <div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-product" class="form-control" placeholder="Tìm theo tiêu đề tin đăng..." aria-label="Tìm tin đăng"></div><select id="pending-status-filter" class="form-select" aria-label="Trạng thái tin đăng"><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="rejected">Bị từ chối</option><option value="sold">Đã bán</option><option value="hidden">Đã ẩn</option><option value="all">Tất cả trạng thái</option></select><select id="pending-limit" class="form-select admin-limit" aria-label="Số tin mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="pending"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div>
+          <div class="admin-toolbar admin-list-date-filter"><span class="admin-toolbar-hint">Theo ngày đăng tin (giờ Việt Nam)</span><div class="admin-date-field"><label for="pending-from-date">Từ ngày</label><input type="date" id="pending-from-date" class="form-control" min="0001-01-01" max="9999-12-31" lang="vi"></div><div class="admin-date-field"><label for="pending-to-date">Đến ngày</label><input type="date" id="pending-to-date" class="form-control" min="0001-01-01" max="9999-12-31" lang="vi"></div></div>
           <div id="admin-products-container" class="admin-list-content" aria-live="polite"></div>
         </div>
       </section>
@@ -87,6 +102,7 @@
         <div class="admin-panel admin-list-panel">
           <div class="admin-panel-heading"><div><h2>Sản phẩm đã đăng <span class="admin-count-label" id="products-result-count">—</span></h2><p>Quản lý toàn bộ sản phẩm, trạng thái hiển thị và người đăng.</p></div><span class="admin-panel-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span></div>
           <div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-all-product" class="form-control" placeholder="Tìm tiêu đề hoặc tên người đăng..." aria-label="Tìm sản phẩm"></div><select id="all-products-status-filter" class="form-select" aria-label="Lọc trạng thái sản phẩm"><option value="all">Tất cả trạng thái</option><option value="pending">Chờ duyệt</option><option value="approved">Đã duyệt</option><option value="sold">Đã bán</option><option value="rejected">Bị từ chối</option><option value="hidden">Đã ẩn</option></select><select id="all-products-limit" class="form-select admin-limit" aria-label="Số sản phẩm mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="products"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div>
+          <div class="admin-toolbar admin-list-date-filter"><span class="admin-toolbar-hint">Theo ngày đăng tin (giờ Việt Nam)</span><div class="admin-date-field"><label for="products-from-date">Từ ngày</label><input type="date" id="products-from-date" class="form-control" min="0001-01-01" max="9999-12-31" lang="vi"></div><div class="admin-date-field"><label for="products-to-date">Đến ngày</label><input type="date" id="products-to-date" class="form-control" min="0001-01-01" max="9999-12-31" lang="vi"></div></div>
           <div id="admin-all-products-container" class="admin-list-content" aria-live="polite"></div>
         </div>
       </section>
@@ -110,8 +126,55 @@
       <section id="admin-tab-comments" class="admin-tab d-none" aria-labelledby="tab-btn-comments">
         <div class="admin-panel admin-list-panel"><div class="admin-panel-heading"><div><h2>Bình luận sản phẩm <span class="admin-count-label" id="comments-result-count">—</span></h2><p>Duyệt đánh giá và quản lý trao đổi trong cộng đồng.</p></div><span class="admin-panel-icon"><i class="bi bi-chat-square-text" aria-hidden="true"></i></span></div><div class="admin-toolbar"><div class="admin-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="admin-search-comment" class="form-control" placeholder="Tìm nội dung, sản phẩm, người dùng..." aria-label="Tìm bình luận"></div><select id="comment-status-filter" class="form-select" aria-label="Trạng thái bình luận"><option value="PENDING">Chờ duyệt</option><option value="APPROVED">Đã duyệt</option><option value="REJECTED">Bị từ chối</option><option value="all">Tất cả bình luận</option></select><select id="comments-limit" class="form-select admin-limit" aria-label="Số bình luận mỗi trang"><option value="10">10 / trang</option><option value="20">20 / trang</option><option value="50">50 / trang</option></select><button class="admin-reset-button" data-reset-tab="comments"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Đặt lại</button></div><div id="admin-comments-container" class="admin-list-content" aria-live="polite"></div></div>
       </section>
+      <section id="admin-tab-promotions" class="admin-tab d-none" aria-labelledby="tab-btn-promotions">
+        <div class="admin-panel admin-list-panel">
+          <div class="admin-panel-heading"><div><h2>Giao dịch dịch vụ người bán <span class="admin-count-label" id="promotions-result-count">—</span></h2><p>Người bán tự xác nhận thanh toán demo tại trang Dịch vụ để kích hoạt gói.</p></div><span class="admin-panel-icon"><i class="bi bi-stars" aria-hidden="true"></i></span></div>
+          <div class="admin-toolbar"><select id="promotion-status-filter" class="form-select" aria-label="Trạng thái giao dịch"><option value="all">Tất cả giao dịch</option><option value="pending">Chờ thanh toán</option><option value="approved">Đã kích hoạt</option><option value="rejected">Đã từ chối</option></select><button class="admin-reset-button" id="refresh-promotions"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Làm mới</button><span class="admin-toolbar-hint"><i class="bi bi-info-circle" aria-hidden="true"></i>Thanh toán demo được xác nhận tự động bởi người bán</span></div>
+          <div id="admin-promotions-container" class="admin-list-content" aria-live="polite"></div>
+        </div>
+      </section>
+      <section id="admin-tab-membership" class="admin-tab d-none" aria-labelledby="tab-btn-membership">
+        <div class="admin-stat-grid mb-4">
+          <article class="admin-stat-card"><span class="admin-stat-top"><span>Doanh thu đã xác minh</span><span class="admin-stat-icon tone-sage"><i class="bi bi-cash-stack" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="membership-revenue-total">—</strong><span class="admin-stat-meta">Tổng đơn đã thanh toán</span></article>
+          <article class="admin-stat-card"><span class="admin-stat-top"><span>Hội viên PRO</span><span class="admin-stat-icon tone-blue"><i class="bi bi-patch-check" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="membership-pro-count">—</strong><span class="admin-stat-meta">Đang có hiệu lực</span></article>
+          <article class="admin-stat-card"><span class="admin-stat-top"><span>Hội viên VIP</span><span class="admin-stat-icon tone-amber"><i class="bi bi-gem" aria-hidden="true"></i></span></span><strong class="admin-stat-value" id="membership-vip-count">—</strong><span class="admin-stat-meta">Đang có hiệu lực</span></article>
+        </div>
+        <div class="admin-panel mb-4"><div class="admin-panel-heading"><div><h2>Gói hội viên</h2><p>Giá và quyền lợi lấy từ database; thay đổi được ghi vào nhật ký.</p></div><button type="button" class="admin-reset-button" id="refresh-membership"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Làm mới</button></div><div id="admin-membership-plans" class="table-responsive"></div></div>
+        <div class="admin-panel mb-4"><div class="admin-panel-heading"><div><h2>Dịch vụ mua lẻ</h2><p>Điều chỉnh giá, số lượng, thời hạn và trạng thái mở bán.</p></div></div><div id="admin-membership-services" class="table-responsive"></div></div>
+        <div class="admin-panel mb-4"><div class="admin-panel-heading"><div><h2>Đơn thanh toán</h2><p>Danh sách đơn và trạng thái xác minh từ payment webhook.</p></div><select class="form-select" id="admin-payment-status" aria-label="Trạng thái thanh toán"><option value="all">Tất cả</option><option value="pending">Đang chờ</option><option value="paid">Đã thanh toán</option><option value="failed">Thất bại</option></select></div><div id="admin-membership-payments" class="admin-list-content"></div></div>
+        <div class="admin-panel mb-4"><div class="admin-panel-heading"><div><h2>Hội viên đang hoạt động</h2><p>Gói, tài khoản và ngày hết hạn.</p></div></div><div id="admin-active-subscriptions" class="admin-list-content"></div></div>
+        <div class="admin-panel"><div class="admin-panel-heading"><div><h2>Lịch sử sử dụng quyền lợi</h2><p>Lượt đăng, đẩy tin, VIP và thao tác quản trị.</p></div></div><div id="admin-membership-usage" class="admin-list-content"></div></div>
+      </section>
+      <section id="admin-tab-settings" class="admin-tab d-none" aria-labelledby="tab-btn-settings">
+        <div class="admin-panel">
+          <div class="admin-panel-heading"><div><h2>Google reCAPTCHA</h2><p>Bật hoặc tắt xác minh chống bot cho đăng nhập và tạo tài khoản.</p></div><span class="admin-panel-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span></div>
+          <form id="admin-recaptcha-form" class="p-4">
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" role="switch" id="admin-recaptcha-enabled" aria-describedby="admin-recaptcha-status" disabled>
+              <label class="form-check-label" for="admin-recaptcha-enabled">Bật reCAPTCHA</label>
+            </div>
+            <p id="admin-recaptcha-status" class="text-muted small" role="status" aria-live="polite">Đang tải cấu hình...</p>
+            <p class="text-muted small">Thay đổi áp dụng sau khi lưu. Người dùng đang mở trang đăng nhập hoặc đăng ký cần tải lại trang.</p>
+            <button type="submit" id="admin-recaptcha-save" class="btn admin-btn-primary" disabled>Lưu cài đặt</button>
+          </form>
+        </div>
+      </section>
       <div class="admin-page-footer"><span>© 2026 Patuhi. Kết nối những giá trị mới.</span><span id="admin-last-updated" role="status">Đang kết nối dữ liệu...</span></div>
     </main>
+  </div>
+
+  <div class="modal fade" id="adminProductEditModal" tabindex="-1" aria-labelledby="admin-product-edit-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+      <div class="modal-content admin-modal">
+        <div class="modal-header border-bottom">
+          <h2 class="modal-title" id="admin-product-edit-title">Sửa sản phẩm</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng chỉnh sửa"></button>
+        </div>
+        <div class="modal-body p-0">
+          <iframe id="admin-product-edit-frame" title="Chỉnh sửa thông tin và hình ảnh sản phẩm" class="admin-product-edit-frame"></iframe>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="modal fade" id="categoryModal" tabindex="-1" aria-labelledby="catModalTitle" aria-hidden="true">
@@ -143,6 +206,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>
-  <script src="/js/admin.js"></script>
+  <script src="/js/admin.js?v=date-filter-1"></script>
 </body>
 </html>

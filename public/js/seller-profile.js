@@ -74,6 +74,12 @@ async function loadSellerProfile() {
     document.title = `${name} — Hồ sơ người bán | Patuhi`;
     document.getElementById('seller-name').textContent = name;
     document.getElementById('seller-name').title = name;
+    const activeServices = new Set((sellerProfile.active_services || []).map(item => item.code));
+    const planBadges = document.createElement('span');
+    planBadges.className = 'd-inline-flex flex-wrap gap-1 ms-2';
+    if (activeServices.has('seller_pro')) planBadges.insertAdjacentHTML('beforeend', '<span class="badge text-bg-success"><i class="bi bi-patch-check-fill me-1"></i>PRO</span>');
+    if (activeServices.has('professional_store')) planBadges.insertAdjacentHTML('beforeend', '<span class="badge text-bg-info"><i class="bi bi-shop-window me-1"></i>Gian hàng chuyên nghiệp</span>');
+    document.getElementById('seller-name').after(planBadges);
     const initials = document.getElementById('seller-initials');
     initials.textContent = name.trim().split(/\s+/).slice(-2).map(word => Array.from(word)[0]).join('').toUpperCase();
     const avatar = document.getElementById('seller-avatar');
@@ -95,7 +101,7 @@ async function loadSellerProfile() {
     document.getElementById('seller-follow').hidden = is_owner;
     updateSellerFollow();
     document.querySelectorAll('#seller-filters button').forEach(button => {
-      const label = button.dataset.status === 'approved' ? 'Tin đang hoạt động' : 'Đã bán';
+      const label = { approved: 'Tin đang hoạt động', sold: 'Đã bán', out_of_stock: 'Đã hết hàng' }[button.dataset.status];
       button.textContent = `${label} ( ${listings[button.dataset.status]} )`;
     });
     document.getElementById('seller-all-listings').textContent = `Tất cả tin đăng ( ${listings.all} )`;

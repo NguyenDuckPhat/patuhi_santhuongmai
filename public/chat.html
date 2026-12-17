@@ -7,7 +7,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
-  <link rel="stylesheet" href="/css/chat.css">
+  <link rel="stylesheet" href="/css/chat.css?v=20261216-3">
 </head>
 <body class="chat-page">
   <!-- Header -->
@@ -30,11 +30,17 @@
             <h5 class="fw-bold mb-0">Đoạn chat</h5>
             <a href="/" class="chat-icon-button" aria-label="Về trang chủ" title="Về trang chủ"><i class="bi bi-house"></i></a>
           </div>
-          <label class="chat-search d-flex align-items-center gap-2" for="chat-search-input">
+    <label class="chat-search d-flex align-items-center gap-2" for="chat-search-input">
             <i class="bi bi-search"></i>
             <input type="search" id="chat-search-input" placeholder="Tìm kiếm trên Patuhi" autocomplete="off">
-          </label>
-        </div>
+    </label>
+    <div class="chat-filter-carousel"><button type="button" class="chat-filter-nav" id="chat-filter-back" aria-label="Cu?n tr�i"><i class="bi bi-chevron-left"></i></button><div class="chat-filters" role="tablist" aria-label="Ph�n lo?i do?n chat">
+      <button type="button" class="chat-filter active" data-chat-filter="all" role="tab" aria-selected="true">Tất cả</button>
+      <button type="button" class="chat-filter" data-chat-filter="unread" role="tab" aria-selected="false">Chưa đọc</button>
+      <button type="button" class="chat-filter" data-chat-filter="ignored" role="tab" aria-selected="false">Tin rác / Bỏ qua</button>
+      <div id="chat-tag-filters" class="chat-tag-filters" role="tablist" aria-label="L?c theo ph�n lo?i"></div>
+    </div><button type="button" class="chat-filter-nav" id="chat-filter-next" aria-label="Cu?n ph?i"><i class="bi bi-chevron-right"></i></button></div>
+  </div>
         <div id="conversations-list">
           <div class="text-center py-5 text-muted">Đang tải cuộc trò chuyện...</div>
         </div>
@@ -43,26 +49,25 @@
       <!-- Right Column: Active Conversation Chat Box -->
       <div class="col-md-8 col-lg-8 d-flex flex-column bg-white h-100 position-relative" id="chat-box-wrapper">
         <!-- Chat Header -->
-        <div class="p-3 border-bottom d-flex justify-content-between align-items-center" id="chat-header">
-          <div class="d-flex align-items-center gap-3">
-            <button type="button" class="chat-back-button" onclick="backToConversations()" aria-label="Quay lại danh sách chat"><i class="bi bi-arrow-left"></i></button>
-            <img id="chat-other-avatar" src="/uploads/avatars/default.png" class="rounded-circle" width="45" height="45" alt="Ảnh đại diện" style="object-fit:cover;">
+                <div class="p-3 border-bottom d-flex justify-content-between align-items-center" id="chat-header">
+          <div class="chat-header-person d-flex align-items-center">
+            <button type="button" class="chat-back-button" onclick="backToConversations()" aria-label="Quay l?i danh s�ch chat"><i class="bi bi-arrow-left"></i></button>
+            <a id="chat-other-profile" href="#" class="chat-profile-link" aria-label="Xem trang c� nh�n ngu?i dang nh?n"><img id="chat-other-avatar" src="/uploads/avatars/default.png" class="rounded-circle" width="45" height="45" alt="?nh d?i di?n" style="object-fit:cover;"></a>
             <div>
-              <h6 class="fw-bold mb-0" id="chat-other-name">Chọn cuộc trò chuyện</h6>
-              <span class="text-muted small" id="chat-other-status">Chưa chọn</span>
+              <a href="#" class="fw-bold mb-0 chat-profile-name d-block" id="chat-other-name">Ch?n cu?c tr� chuy?n</a>
+              <span class="text-muted small" id="chat-other-status">Chua ch?n</span>
+              <div id="chat-header-tags" class="chat-header-tags"></div>
             </div>
           </div>
-          <div class="d-flex align-items-center gap-2">
-            <div id="chat-product-preview" class="d-flex align-items-center gap-2 px-2 py-1 rounded">
-              <!-- Product small snippet -->
-            </div>
-            <button type="button" class="chat-icon-button" id="toggle-chat-sound" onclick="toggleChatSound()" aria-label="Tắt âm báo tin nhắn" title="Tắt âm báo tin nhắn">
-              <i class="bi bi-volume-up-fill" aria-hidden="true"></i>
+          <div class="chat-header-actions d-flex align-items-center">
+            <div id="chat-product-preview" class="d-flex align-items-center gap-2 px-2 py-1 rounded"></div>
+            <button type="button" class="chat-header-action" id="open-chat-tags" aria-label="G?n ph�n lo?i" title="G?n ph�n lo?i">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true"><path d="M11.7146 2.67872C12.2527 2.19626 12.9663 1.95207 13.6911 2.00782L19.1286 2.42579L19.3708 2.45607C20.5614 2.65785 21.4797 3.64655 21.5739 4.8711L21.9919 10.3086L21.9987 10.4531C22.0149 11.1759 21.7356 11.8765 21.2214 12.3906L12.3903 21.2217C11.4178 22.1942 9.879 22.2553 8.83565 21.4043L8.6335 21.2217L2.77803 15.3662C1.74066 14.3288 1.74066 12.6468 2.77803 11.6094L11.6091 2.77833L11.7146 2.67872ZM13.5378 4.00196C13.3705 3.9891 13.2053 4.04056 13.0759 4.14454L13.0231 4.19239L4.19209 13.0234C3.93582 13.2797 3.93592 13.6948 4.19209 13.9512L10.0485 19.8076L10.1511 19.8916C10.4059 20.0599 10.752 20.0319 10.9763 19.8076L19.8073 10.9766C19.926 10.8579 19.9945 10.6992 19.9997 10.5332L19.9978 10.4619L19.5798 5.02442C19.5581 4.74217 19.3589 4.51074 19.0935 4.44044L18.9753 4.41993L13.5378 4.00196ZM16.0866 6.92384L16.1892 6.9297C16.693 6.98361 17.0844 7.41204 17.0817 7.9297C17.0789 8.44739 16.683 8.87146 16.1784 8.91993L16.0769 8.92384H16.07C15.5179 8.9208 15.0731 8.47109 15.0759 7.91896C15.0788 7.36674 15.5285 6.92103 16.0808 6.92384H16.0866Z" fill="currentColor"/></svg>
             </button>
+            <button type="button" class="chat-header-action" id="chat-header-menu" aria-label="T�y ch?n" title="T�y ch?n"><img src="https://chat.chotot.com/icons/ListviewFill.svg" alt="" width="24" height="24"></button>
           </div>
         </div>
-
-        <!-- Messages Stream -->
+<!-- Messages Stream -->
         <div class="chat-messages flex-grow-1" id="messages-container">
           <div class="text-center py-5 text-muted">
             <i class="bi bi-chat-square-dots fs-1 mb-2"></i>
@@ -77,8 +82,8 @@
           <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cancelImagePreview()" title="Bỏ ảnh đã chọn" aria-label="Bỏ ảnh đã chọn"><i class="bi bi-x-lg"></i></button>
         </div>
         <form class="p-3 border-top bg-white d-flex gap-2 align-items-center" id="message-form" onsubmit="handleSendMessage(event)">
-          <input type="file" id="chat-image-input" class="d-none" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleImageSelected(event)">
-          <button type="button" class="chat-composer-action" id="btn-attach-image" onclick="document.getElementById('chat-image-input').click()" disabled title="Gửi ảnh" aria-label="Gửi ảnh"><i class="bi bi-image"></i></button>
+          <input type="file" id="chat-image-input" class="d-none" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" onchange="handleImageSelected(event)">
+          <button type="button" class="chat-compose-chip" id="chat-media-chip" onclick="document.getElementById('chat-image-input').click()" disabled aria-label="H&#236;nh v&#224; video"><img src="https://chat.chotot.com/icons/MediaIcon.svg" alt="upload-media-icon"><span>H&#236;nh v&#224; video</span></button><button type="button" class="chat-compose-chip" id="chat-location-chip" disabled aria-label="&#272;&#7883;a ch&#7881;"><img src="https://chat.chotot.com/icons/LocationIcon.svg" alt="location-icon"><span>&#272;&#7883;a ch&#7881;</span></button>
           <input type="text" class="form-control" id="message-input" placeholder="Aa" autocomplete="off" disabled>
           <button type="submit" class="chat-send-button" id="btn-send-msg" disabled aria-label="Gửi tin nhắn" title="Gửi tin nhắn">
             <i class="bi bi-send-fill"></i>
@@ -88,20 +93,15 @@
     </div>
   </main>
 
-  <div class="modal fade" id="chatImageModal" tabindex="-1" aria-labelledby="chatImageModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-xl">
-      <div class="modal-content bg-dark border-0">
-        <div class="modal-header border-0 position-absolute top-0 end-0" style="z-index: 1;">
-          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng ảnh"></button>
-        </div>
-        <div class="modal-body p-2 d-flex justify-content-center align-items-center" style="min-height: 50vh;">
-          <img id="chat-image-modal-content" src="" alt="Ảnh tin nhắn phóng to" class="img-fluid" style="max-height: 85vh; object-fit: contain;">
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <div class="chat-header-menu-panel" id="chat-header-menu-panel" hidden>
+  <div class="chat-menu-profile"><img id="chat-menu-avatar" src="/uploads/avatars/default.png" alt="avatar"><p id="chat-menu-name">Ng&#432;&#7901;i d&#249;ng</p><button type="button" id="chat-menu-view-profile">Xem Trang</button></div>
+  <section class="chat-menu-section chat-menu-media"><h6>&#7842;nh v&#224; video</h6><div id="chat-menu-media-list"><img src="https://chat.chotot.com/icons/MediaIcon.svg" alt="media"><p>H&#236;nh, video m&#7899;i nh&#7845;t c&#7911;a tr&#242; chuy&#7879;n s&#7869; xu&#7845;t hi&#7879;n t&#7841;i &#273;&#226;y</p></div></section>
+  <section class="chat-menu-section chat-menu-products"><div class="chat-menu-section-title"><h6>Tin &#273;ang trao &#273;&#7893;i</h6><button type="button" aria-label="Xem th&#234;m">&#8250;</button></div><div id="chat-menu-products-list" class="chat-menu-products-list"><p class="chat-menu-empty">Ch&#432;a c&#243; s&#7843;n ph&#7849;m</p></div></section>
+  <section class="chat-menu-section chat-menu-actions"><button type="button"><img src="https://chat.chotot.com/icons/ReportOutline.svg" alt="report"><span>B&#225;o x&#7845;u</span></button><button type="button"><img src="https://chat.chotot.com/icons/CloseOutline.svg" alt="block"><span>Ch&#7863;n ng&#432;&#7901;i d&#249;ng</span></button><button type="button"><img src="https://chat.chotot.com/icons/HideOutline.svg" alt="hide"><span>&#7848;n h&#7897;i tho&#7841;i</span></button></section>
+</div><div class="chat-tags-popover" id="chat-tags-popover" hidden><div class="chat-tags-title">G&#7855;n ph&#226;n lo&#7841;i</div><div class="chat-tags-list"><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#f0325e"></i>Kh&#225;ch m&#7899;i</span><input type="checkbox" value="Kh&#225;ch m&#7899;i"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#306bd9"></i>H&#7865;n g&#7863;p</span><input type="checkbox" value="H&#7865;n g&#7863;p"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#12a154"></i>&#272;&#227; ch&#7889;t</span><input type="checkbox" value="&#272;&#227; ch&#7889;t"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#f0325e"></i>C&#7847;n li&#234;n h&#7879; &#128293;</span><input type="checkbox" value="C&#7847;n li&#234;n h&#7879; &#128293;"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#ffd400"></i>&#272;ang tr&#7843; gi&#225;</span><input type="checkbox" value="&#272;ang tr&#7843; gi&#225;"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#222222"></i>Tin r&#225;c / B&#7887; qua</span><input type="checkbox" value="Tin r&#225;c / B&#7887; qua"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#f0325e"></i>C&#243; th&#7875; M&#244;i gi&#7899;i</span><input type="checkbox" value="C&#243; th&#7875; M&#244;i gi&#7899;i"></label><label class="chat-tag-option"><span><i class="bi bi-tag-fill" style="color:#306bd9"></i>AI t&#432; v&#7845;n</span><input type="checkbox" value="AI t&#432; v&#7845;n"></label></div><div class="chat-tags-footer"><button type="button" id="manage-chat-tags">Qu&#7843;n l&#253; ph&#226;n lo&#7841;i</button><button type="button" class="primary" id="save-chat-tags">L&#432;u</button></div></div>
+<div class="chat-label-drawer" id="chat-label-drawer" hidden><div class="chat-label-drawer-header"><button type="button" id="close-chat-label-drawer" class="chat-label-close" aria-label="&#272;&#243;ng">&#10005;</button><h5>Qu&#7843;n l&#253; ph&#226;n lo&#7841;i</h5><button type="button" class="chat-label-sort">S&#7855;p X&#7871;p</button></div><div class="chat-label-drawer-content"><div class="chat-label-row"><span class="chat-label-icon red">&#9733;</span><div><strong>Kh&#225;ch m&#7899;i</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon blue">&#9733;</span><div><strong>H&#7865;n g&#7863;p</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon green">&#9733;</span><div><strong>&#272;&#227; ch&#7889;t</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon pink">&#9733;</span><div><strong>C&#7847;n li&#234;n h&#7879; &#128293;</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon yellow">&#9733;</span><div><strong>&#272;ang tr&#7843; gi&#225;</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon dark">&#9733;</span><div><strong>Tin r&#225;c / B&#7887; qua</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon pink">&#9733;</span><div><strong>C&#243; th&#7875; M&#244;i gi&#7899;i</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div><div class="chat-label-row"><span class="chat-label-icon blue">&#9733;</span><div><strong>AI t&#432; v&#7845;n</strong><small>0 &#273;o&#7841;n chat</small></div><span class="chat-label-actions">&#9998; &#128465;</span></div></div><div class="chat-label-drawer-footer"><button type="button" class="chat-label-create">T&#7841;o m&#7899;i</button></div></div>
+<div class="modal fade" id="chatImageModal" tabindex="-1" aria-labelledby="chatImageModalLabel" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-xl"><div class="modal-content bg-dark border-0"><div class="modal-header border-0 position-absolute top-0 end-0" style="z-index:1"><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="&#272;&#243;ng"></button></div><div class="modal-body p-2 d-flex justify-content-center align-items-center" style="min-height:50vh"><div id="chatImageModalLabel" class="visually-hidden">&#7842;nh tin nh&#7855;n ph&#243;ng to</div><img id="chat-image-modal-content" src="" alt="&#7842;nh tin nh&#7855;n ph&#243;ng to" class="img-fluid" style="max-height:85vh;object-fit:contain"></div></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/main.js"></script>
   <script src="/js/chat.js"></script>

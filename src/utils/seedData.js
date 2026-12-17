@@ -2,6 +2,7 @@ const { getSequelize, testAndConnectDB } = require('../config/database');
 const initModels = require('../models');
 const ensureProductMetadataColumns = require('./ensureProductMetadataColumns');
 const ensureUserMetadataColumns = require('./ensureUserMetadataColumns');
+const ensureMembershipData = require('./ensureMembershipData');
 
 const seedData = async () => {
   try {
@@ -11,6 +12,7 @@ const seedData = async () => {
     await sequelize.sync({ force: false });
     await ensureProductMetadataColumns(sequelize);
     await ensureUserMetadataColumns(sequelize);
+    await ensureMembershipData(sequelize);
     console.log('📦 Database synced!');
 
     // 1. Tạo Danh Mục Sản Phẩm Mặc Định

@@ -7,7 +7,18 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
+  <script>
+    if (window.parent !== window && new URLSearchParams(window.location.search).get('admin_popup') === '1') {
+      document.documentElement.classList.add('admin-edit-popup');
+    }
+  </script>
   <style>
+    .admin-edit-popup body > nav, .admin-edit-popup body > footer { display: none !important; }
+    .admin-edit-popup main { max-width: 100%; padding: 16px !important; }
+    .admin-edit-popup main > .card { box-shadow: none !important; padding: 12px !important; }
+    .admin-edit-popup body { font-weight: 500; color: #253449; }
+    .admin-edit-popup .text-muted { color: #536174 !important; }
+    .admin-edit-popup .form-label { font-weight: 700; }
     .upload-box {
       border: 2px dashed #ced4da;
       border-radius: 12px;
@@ -29,7 +40,7 @@
       overflow: hidden;
       border: 1px solid #ddd;
     }
-    .preview-img-item img {
+    .preview-img-item img, .preview-img-item video {
       width: 100%;
       height: 100%;
       object-fit: cover;
@@ -115,6 +126,14 @@
     .post-step[hidden], .post-step [hidden] { display: none !important; }
     .post-search-options { max-height: 280px; overflow-y: auto; }
     .post-search-option { text-align: left; white-space: normal; }
+    .location-input { padding-left: 40px; }
+    .location-input:focus { border-color: #ff9800; box-shadow: 0 0 0 .2rem rgba(255, 152, 0, .14); }
+    .location-input-icon { position: absolute; z-index: 2; top: 11px; left: 14px; color: #94a3b8; pointer-events: none; }
+    .location-suggestions { position: absolute; z-index: 1050; top: calc(100% + 6px); right: 0; left: 0; max-height: 260px; overflow-y: auto; padding: 6px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(15, 23, 42, .16); }
+    .location-suggestions button { display: block; width: 100%; padding: 10px 12px 10px 36px; border: 0; border-radius: 8px; background: transparent; color: #334155; text-align: left; font-size: .88rem; line-height: 1.35; position: relative; }
+    .location-suggestions button::before { content: '\F3E8'; font-family: 'bootstrap-icons'; position: absolute; left: 12px; color: #f59e0b; }
+    .location-suggestions button:hover, .location-suggestions button:focus { background: #fff7e6; outline: 0; color: #b45309; }
+    .location-map-status { min-height: 18px; margin-top: 5px; color: #64748b; font-size: .78rem; }
     .post-preview-image { width: 88px; height: 88px; border-radius: 8px; object-fit: cover; }
     @media (max-width: 480px) {
       .post-steps { min-width: 620px; }
@@ -234,11 +253,75 @@
             <div class="col-md-6">
               <label for="post-price" class="form-label fw-bold">Giá bán (VNĐ) <span class="text-danger">*</span></label>
               <div class="input-group">
-                <input type="number" class="form-control" id="post-price" min="0" step="1000" required placeholder="0">
+                <input type="number" class="form-control" id="post-price" min="0" step="any" required placeholder="0" aria-describedby="post-price-hint">
                 <span class="input-group-text">đ</span>
+              </div>
+              <div class="form-text" id="post-price-hint">Nhập giá bán mong muốn (VNĐ), từ 0 trở lên.</div>
+              <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="post-is-negotiable">
+                <label class="form-check-label" for="post-is-negotiable">Giá có thể thương lượng</label>
               </div>
             </div>
           </div>
+
+          <fieldset class="border rounded-3 p-3 mb-3">
+            <legend class="float-none w-auto fs-6 fw-bold px-1">Thông tin thêm cho người mua</legend>
+            <p class="text-muted small">Tick mục bạn muốn bổ sung để nhập chi tiết.</p>
+            <div class="mb-3">
+              <div class="form-check"><input class="form-check-input" type="checkbox" id="post-enable-defects" aria-controls="post-defects-fields" aria-expanded="false"><label class="form-check-label" for="post-enable-defects">Bổ sung lỗi/khuyết điểm hoặc lịch sử sửa chữa</label></div>
+              <div id="post-defects-fields" class="mt-2" hidden>
+              <label for="post-defect-details" class="form-label fw-bold">Lỗi/khuyết điểm và lịch sử sửa chữa</label>
+              <textarea class="form-control" id="post-defect-details" rows="3" maxlength="1000" placeholder="Ví dụ: xước nhẹ ở góc, đã thay pin; hoặc chưa phát hiện lỗi, chưa từng sửa chữa." disabled></textarea>
+              </div>
+            </div>
+            <div class="mb-3">
+              <div class="form-check"><input class="form-check-input" type="checkbox" id="post-enable-accessories" aria-controls="post-accessories-fields" aria-expanded="false"><label class="form-check-label" for="post-enable-accessories">Có phụ kiện đi kèm</label></div>
+              <div id="post-accessories-fields" class="mt-2" hidden>
+              <label for="post-accessories" class="form-label fw-bold">Phụ kiện đi kèm</label>
+              <textarea class="form-control" id="post-accessories" rows="2" maxlength="500" placeholder="Ví dụ: hộp, sạc, cáp, hóa đơn mua hàng." disabled></textarea>
+              </div>
+            </div>
+            <div class="mb-3">
+              <div class="form-check"><input class="form-check-input" type="checkbox" id="post-enable-delivery" aria-controls="post-delivery-fields" aria-expanded="false"><label class="form-check-label" for="post-enable-delivery">Bổ sung hình thức giao nhận</label></div>
+              <div id="post-delivery-fields" class="mt-2" hidden>
+              <div class="mb-3">
+              <label for="post-delivery-method" class="form-label fw-bold">Hình thức giao nhận</label>
+              <select class="form-select" id="post-delivery-method" disabled>
+                <option value="">Chưa chọn</option>
+                <option value="pickup">Nhận trực tiếp</option>
+                <option value="shipping">Giao hàng</option>
+                <option value="both">Nhận trực tiếp hoặc giao hàng</option>
+              </select>
+            </div>
+            <div class="mb-3">
+              <label for="post-delivery-details" class="form-label fw-bold">Chi tiết giao nhận và phí vận chuyển</label>
+              <textarea class="form-control" id="post-delivery-details" rows="2" maxlength="500" placeholder="Ví dụ: giao nội thành, người mua trả phí; hẹn nhận tại khu vực đã ghi." disabled></textarea>
+              </div>
+              </div>
+            </div>
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="post-enable-returns" aria-controls="post-returns-fields" aria-expanded="false"><label class="form-check-label" for="post-enable-returns">Có chính sách kiểm tra hàng/đổi trả</label></div>
+            <div id="post-returns-fields" class="mt-2" hidden>
+            <label for="post-return-policy" class="form-label fw-bold">Kiểm tra hàng và đổi trả</label>
+            <textarea class="form-control" id="post-return-policy" rows="3" maxlength="1000" placeholder="Ví dụ: được kiểm tra khi nhận, đổi trả trong 3 ngày nếu sai mô tả." disabled></textarea>
+            </div>
+          </fieldset>
+
+          <fieldset class="border rounded-3 p-3 mb-3">
+            <legend class="float-none w-auto fs-6 fw-bold px-1">Chính sách bảo hành</legend>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="post-has-warranty" aria-controls="post-warranty-fields" aria-expanded="false">
+              <label class="form-check-label fw-semibold" for="post-has-warranty">Sản phẩm có bảo hành</label>
+            </div>
+            <div id="post-warranty-fields" class="mt-3" hidden>
+              <div class="mb-3">
+                <label for="post-warranty-duration" class="form-label fw-bold">Thời hạn bảo hành <span class="text-danger">*</span></label>
+                <input type="text" class="form-control" id="post-warranty-duration" maxlength="100" placeholder="Ví dụ: 3 tháng từ ngày nhận hàng hoặc đến 31/12/2027" disabled>
+              </div>
+              <label for="post-warranty-policy" class="form-label fw-bold">Đơn vị và điều kiện bảo hành <span class="text-danger">*</span></label>
+              <textarea class="form-control" id="post-warranty-policy" rows="3" maxlength="1000" placeholder="Ai bảo hành? Bảo hành lỗi gì, ở đâu và trường hợp nào không áp dụng?" disabled></textarea>
+              <div class="form-text">Chỉ ghi chính sách bạn có thể thực hiện hoặc bảo hành hãng còn hiệu lực.</div>
+            </div>
+          </fieldset>
 
           <div class="mb-3">
             <label for="post-description" class="form-label fw-bold">Mô tả chi tiết <span class="text-danger">*</span></label>
@@ -251,8 +334,13 @@
               <input type="tel" class="form-control" id="post-phone" placeholder="09xxxxxxxx">
             </div>
             <div class="col-md-6">
-              <label for="post-location" class="form-label fw-bold">Địa điểm <span class="text-danger">*</span></label>
-              <input type="text" class="form-control" id="post-location" required placeholder="Ví dụ: Quận Cầu Giấy, Hà Nội hoặc Quận 1, TP.HCM">
+              <label for="post-location" class="form-label fw-bold"><i class="bi bi-geo-alt-fill text-warning me-1"></i>Địa điểm <span class="text-danger">*</span></label>
+              <div class="position-relative">
+                <i class="bi bi-search location-input-icon" aria-hidden="true"></i>
+                <input type="text" class="form-control location-input" id="post-location" required autocomplete="off" placeholder="Nhập địa chỉ hoặc khu vực cần tìm..." aria-expanded="false" aria-controls="post-location-suggestions">
+                <div id="post-location-suggestions" class="location-suggestions" role="listbox" hidden></div>
+              </div>
+              <div class="location-map-status" id="post-location-status" aria-live="polite"><i class="bi bi-info-circle me-1"></i>Nhập ít nhất 3 ký tự để xem gợi ý.</div>
             </div>
           </div>
 
@@ -265,12 +353,12 @@
         <section class="post-step" data-step="3" hidden>
           <h5 class="fw-bold mb-3">Ảnh &amp; video sản phẩm</h5>
           <div class="mb-4">
-            <label class="form-label fw-bold">Hình ảnh sản phẩm (Tối đa 5 ảnh) <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold">Ảnh và video sản phẩm (Tối đa 5 ảnh và 2 video) <span class="text-danger">*</span></label>
             <div class="upload-box mb-3" onclick="document.getElementById('image-input').click()">
               <i class="bi bi-cloud-arrow-up text-warning fs-1"></i>
-              <h6 class="fw-semibold mt-2 mb-1">Bấm để tải ảnh lên</h6>
-              <span class="text-muted small">Định dạng JPG, PNG, WEBP, GIF (Tối đa 5MB mỗi ảnh)</span>
-              <input type="file" id="image-input" multiple accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" class="d-none" onchange="handleImageSelection(this)">
+              <h6 class="fw-semibold mt-2 mb-1">Bấm để tải ảnh hoặc video lên</h6>
+              <span class="text-muted small">Ảnh JPG, PNG, WEBP, GIF: tối đa 5 MB/ảnh. Video MP4, WEBM, MOV: tối đa 50 MB/video. Cần ít nhất một ảnh bìa.</span>
+              <input type="file" id="image-input" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm,.mov" class="d-none" onchange="handleImageSelection(this)">
             </div>
             <div id="existing-images-container" class="d-flex flex-wrap gap-2 mb-2"></div>
             <div id="new-images-preview" class="d-flex flex-wrap gap-2"></div>
@@ -285,6 +373,7 @@
 
         <section class="post-step" data-step="4" hidden>
           <h5 class="fw-bold mb-3">Xem trước tin đăng</h5>
+          <div class="alert alert-warning small" id="post-review-notice" role="status" hidden></div>
           <div class="border rounded-3 p-3 mb-4">
             <div id="post-preview-images" class="d-flex flex-wrap gap-2 mb-3"></div>
             <h5 id="post-preview-title" class="fw-bold"></h5>
@@ -292,6 +381,8 @@
             <div id="post-preview-price" class="text-danger fw-bold fs-5 mb-2"></div>
             <div id="post-preview-description" class="mb-2" style="white-space: pre-wrap;"></div>
             <div id="post-preview-details" class="text-muted small"></div>
+            <div id="post-preview-warranty" class="small mt-2" style="white-space: pre-wrap;"></div>
+            <div id="post-preview-sale-details" class="small mt-2" style="white-space: pre-wrap; overflow-wrap: anywhere;"></div>
           </div>
           <div class="d-flex justify-content-between pt-3 border-top">
             <button type="button" class="btn btn-light rounded-pill px-4" onclick="goToPostStep(3)"><i class="bi bi-arrow-left me-1"></i> Quay lại</button>
@@ -313,6 +404,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>
-  <script src="/js/post-product.js?v=5"></script>
+  <script src="/js/post-product.js?v=11"></script>
 </body>
 </html>

@@ -58,7 +58,12 @@
           </div>
         </div>
 
-        <button type="submit" class="btn btn-warning w-100 fw-bold py-2 rounded-pill shadow-sm" id="btn-login">
+        <div class="mb-3">
+          <div id="recaptcha-widget" class="d-flex justify-content-center"></div>
+          <p id="recaptcha-status" class="small text-danger mt-2 mb-0 d-none" role="status" aria-live="polite"></p>
+        </div>
+
+        <button type="submit" class="btn btn-warning w-100 fw-bold py-2 rounded-pill shadow-sm" id="btn-login" disabled>
           Đăng Nhập
         </button>
       </form>
@@ -77,6 +82,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>
+  <script src="/js/recaptcha.js"></script>
   <script>
     // Kiểm tra thông báo lỗi từ callback Google (nếu có)
     document.addEventListener('DOMContentLoaded', () => {
@@ -103,10 +109,11 @@
       btn.innerText = 'Đang kiểm tra...';
 
       try {
+        const recaptchaToken = PatuhiRecaptcha.getToken();
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
+          body: JSON.stringify({ username, password, recaptchaToken })
         });
         const data = await res.json();
 
@@ -121,13 +128,15 @@
             window.location.href = redirect;
           }, 800);
         } else {
+          PatuhiRecaptcha.reset();
           alertBox.innerText = data.message || 'Đăng nhập không thành công!';
           alertBox.classList.remove('d-none');
           btn.disabled = false;
           btn.innerText = 'Đăng Nhập';
         }
       } catch (err) {
-        alertBox.innerText = 'Lỗi kết nối máy chủ.';
+        PatuhiRecaptcha.reset();
+        alertBox.innerText = err instanceof TypeError ? 'Lỗi kết nối máy chủ.' : err.message;
         alertBox.classList.remove('d-none');
         btn.disabled = false;
         btn.innerText = 'Đăng Nhập';

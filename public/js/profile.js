@@ -1,4 +1,6 @@
 let myUser = null;
+let membershipBoostRemaining = null;
+let membershipVipRemaining = null;
 
 document.addEventListener('DOMContentLoaded', async () => {
   myUser = await PatuhiApp.checkAuth();
@@ -11,6 +13,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   renderUserData();
+  await loadProfileMembershipSummary();
   loadMyListings();
   loadBuyerOrderSummary();
 
@@ -31,6 +34,45 @@ document.addEventListener('DOMContentLoaded', async () => {
     switchTab(requestedTab);
   }
 });
+
+async function loadProfileMembershipSummary() {
+  try {
+    const res = await fetch('/api/membership/me', { headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } });
+    const json = await res.json();
+    if (!res.ok) return;
+    const data = json.data.membership;
+    const listing = data.quotas.listings;
+    const active = data.quotas.active_listings;
+    membershipBoostRemaining = data.quotas.boosts.remaining;
+    membershipVipRemaining = data.quotas.vip.remaining;
+    const upgrade = document.getElementById('membership-quick-summary');
+    if (!upgrade) return;
+    upgrade.replaceChildren();
+    const heading = document.createElement('div');
+    heading.className = 'd-flex flex-wrap justify-content-between gap-2';
+    const name = document.createElement('strong'); name.textContent = `Gói ${data.plan.name}`;
+    const link = document.createElement('a'); link.href = '/membership'; link.className = 'small fw-semibold text-decoration-none'; link.textContent = 'Quản lý hội viên →';
+    heading.append(name, link);
+    const quotas = document.createElement('div'); quotas.className = 'small text-muted mt-2';
+    quotas.textContent = `Lượt đăng: ${listing.used}/${listing.limit + listing.extra} · Tin hoạt động: ${active.used}/${active.limit} · Đẩy tin còn ${membershipBoostRemaining} · VIP còn ${membershipVipRemaining}`;
+    upgrade.append(heading, quotas); upgrade.classList.remove('d-none');
+  } catch (error) { /* A failed summary must not block profile editing. */ }
+}
+
+async function submitListingPromotion(id, type, button) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(`/api/products/${id}/${type}`, { method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` } });
+    const json = await response.json();
+    if (!response.ok) throw new Error(json.message || 'Không thể sử dụng quyền lợi.');
+    PatuhiApp.showToast(json.message, 'success');
+    await loadProfileMembershipSummary();
+    await loadMyListings();
+  } catch (error) { PatuhiApp.showToast(error.message, 'danger'); if (button) button.disabled = false; }
+}
+function boostMyProduct(id, button) { return submitListingPromotion(id, 'boost', button); }
+function promoteMyProduct(id, button) { return submitListingPromotion(id, 'promote', button); }
 
 function renderUserData() {
   document.getElementById('profile-name').innerText = myUser.full_name;
@@ -97,7 +139,7 @@ async function loadMyListings() {
   container.innerHTML = '<div class="text-center py-4 text-muted">Đang tải tin đăng...</div>';
 
   try {
-    const url = status ? `/api/users/my-listings?status=${status}` : '/api/users/my-listings';
+    const url = status ? `/api/users/my-listings?status=${status}&quota_hidden=all` : '/api/users/my-listings?quota_hidden=all';
     const res = await fetch(url, {
       headers: {
         'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
@@ -135,14 +177,16 @@ async function loadMyListings() {
           </thead>
           <tbody>
             ${products.map(p => {
-              const img = p.images && p.images[0] ? p.images[0].image_url : 'https://placehold.co/80x80';
+              const img = (p.images?.find(image => image.is_primary) || p.images?.find(image => !/\.(mp4|webm|mov)$/i.test(image.image_url)))?.image_url || 'https://placehold.co/80x80';
               
               let statusBadge = '';
-              if (p.status === 'approved') statusBadge = '<span class="badge bg-success">Đang bán</span>';
+              if (p.status === 'approved') statusBadge = p.is_out_of_stock
+                ? '<span class="badge bg-secondary">Đã hết hàng</span>'
+                : '<span class="badge bg-success">Đang bán</span>';
               else if (p.status === 'pending') statusBadge = '<span class="badge bg-warning text-dark">Chờ duyệt</span>';
               else if (p.status === 'sold') statusBadge = '<span class="badge bg-info text-dark">Đã bán</span>';
               else if (p.status === 'rejected') statusBadge = `<span class="badge bg-danger" title="${p.rejection_reason || ''}">Bị từ chối</span>`;
-              else if (p.status === 'hidden') statusBadge = '<span class="badge bg-secondary">Đã ẩn</span>';
+              else if (p.status === 'hidden') statusBadge = p.quota_hidden ? '<span class="badge bg-warning text-dark">Tạm ẩn · Vượt hạn mức</span>' : '<span class="badge bg-secondary">Đã ẩn</span>';
 
               return `
                 <tr>
@@ -167,9 +211,10 @@ async function loadMyListings() {
                       </button>
                       <ul class="dropdown-menu dropdown-menu-end shadow border-0">
                         <li><a class="dropdown-item" href="/post?edit=${p.id}"><i class="bi bi-pencil me-2"></i>Sửa thông tin</a></li>
+                        ${p.status === 'approved' && !p.is_out_of_stock && !p.quota_hidden ? `<li><a class="dropdown-item text-warning-emphasis" href="/membership"><i class="bi bi-stars me-2"></i>Mua dịch vụ quảng bá</a></li><li><button class="dropdown-item text-primary" onclick="boostMyProduct(${p.id}, this)"><i class="bi bi-arrow-up-circle me-2"></i>Đẩy tin (${membershipBoostRemaining ?? '…'} lượt)</button></li><li><button class="dropdown-item text-danger" onclick="promoteMyProduct(${p.id}, this)"><i class="bi bi-gem me-2"></i>Nâng cấp VIP (${membershipVipRemaining ?? '…'} lượt)</button></li>` : ''}
                         ${p.status === 'approved' ? `
+                          <li><button type="button" class="dropdown-item ${p.is_out_of_stock ? 'text-success' : 'text-secondary'}" data-product-availability="${p.id}" onclick="changeAvailability(${p.id}, ${!p.is_out_of_stock}, this)"><i class="bi ${p.is_out_of_stock ? 'bi-arrow-repeat' : 'bi-pause-circle'} me-2"></i>${p.is_out_of_stock ? 'Mở bán lại' : 'Ngừng bán · Đã hết hàng'}</button></li>
                           <li><button class="dropdown-item text-primary" onclick="changeStatus(${p.id}, 'sold')"><i class="bi bi-check2-circle me-2"></i>Đánh dấu Đã bán</button></li>
-                          <li><button class="dropdown-item text-secondary" onclick="changeStatus(${p.id}, 'hidden')"><i class="bi bi-eye-slash me-2"></i>Ẩn tin đăng</button></li>
                         ` : ''}
                         ${p.status === 'sold' || p.status === 'hidden' ? `
                           <li><button class="dropdown-item text-success" onclick="changeStatus(${p.id}, 'pending')"><i class="bi bi-arrow-repeat me-2"></i>Đăng bán lại</button></li>
@@ -188,6 +233,29 @@ async function loadMyListings() {
     `;
   } catch (e) {
     container.innerHTML = '<div class="alert alert-danger">Lỗi kết nối khi tải danh sách tin.</div>';
+  }
+}
+
+async function changeAvailability(id, outOfStock, button) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try {
+    const res = await fetch(`/api/products/${id}/availability`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ is_out_of_stock: outOfStock })
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || 'Không thể thay đổi tình trạng hàng.');
+    PatuhiApp.showToast(json.message, 'success');
+    await loadMyListings();
+  } catch (error) {
+    PatuhiApp.showToast(error.message || 'Không thể thay đổi tình trạng hàng.', 'danger');
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 

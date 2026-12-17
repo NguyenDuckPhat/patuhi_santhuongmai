@@ -1,0 +1,91 @@
+.listing-card {
+  box-sizing: border-box;
+  width: 100%;
+  height: 345.02px;
+  min-width: 168px;
+  border: 1px solid transparent;
+  border-bottom-color: #fefff5;
+  background-color: #fff;
+  color: #000;
+  font-family: "Reddit Sans", sans-serif;
+  font-size: 16px;
+  line-height: 18.4px;
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+.listing-card * { box-sizing: border-box; }
+.listing-card-inner { display: flex; position: relative; flex-direction: column; width: 100%; height: 343.02px; min-height: 100%; max-width: 100%; }
+.listing-card-media { display: flex; position: relative; justify-content: center; width: 100%; height: 178px; flex-shrink: 0; border-radius: 12px; overflow: hidden; }
+.listing-card-thumbnail { display: block; position: relative; width: 100%; height: 178px; border-radius: 2px; background: url("https://static.chotot.com/storage/default_images/c2c_ad_image.jpg") center / cover no-repeat; overflow: hidden; }
+.listing-card-image { display: block; position: absolute; width: 100%; height: 178px; object-fit: cover; overflow: clip; transform: matrix(1.04, 0, 0, 1.04, 0, 0); }
+.listing-card svg { overflow: hidden; }
+.listing-card-save { display: flex; position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; z-index: 2; }
+.listing-card-favorite { display: grid; position: relative; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid rgba(255,255,255,.8); border-radius: 50%; background: rgba(255,255,255,.9); color: #475569; box-shadow: 0 2px 8px rgba(15,23,42,.12); backdrop-filter: blur(6px); text-align: center; cursor: pointer; transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
+.listing-card-favorite svg { display: block; position: absolute; inset: 7px; width: 18px; height: 18px; }
+.listing-card-heart-outline { z-index: 2; color: #475569; }
+.listing-card-heart-fill { z-index: 1; opacity: 0; }
+.listing-card-favorite.active { background-color: #fff1f2; border-color: #fecdd3; }
+.listing-card-favorite.active .listing-card-heart-outline { color: #e63846; }
+.listing-card-favorite.active .listing-card-heart-fill { color: #e63846; opacity: 1; }
+.listing-card-photo-footer { display: flex; position: absolute; top: 148px; align-items: center; width: 100%; height: 30px; padding: 6px 10px; background-color: rgba(0,0,0,.5); color: #fff; font-size: 12px; font-weight: 700; line-height: 13.8px; }
+.listing-card-photo-footer { background-color: rgba(0,0,0,.2); transition: background-color 220ms ease; }
+.listing-card:hover .listing-card-photo-footer,
+.listing-card:focus-within .listing-card-photo-footer { background-color: rgba(0,0,0,.5); }
+.listing-card-date { display: block; height: 18px; max-width: calc(100% - 25px); margin-right: auto; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.listing-card-photo-count { display: flex; align-items: center; gap: 8px; min-width: max-content; height: 16px; }
+.listing-card-media-count { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+.listing-card-media-count b { font-size: 12px; font-weight: 700; line-height: 16px; }
+.listing-card-video-count { color: #fff; }
+.listing-card-photo-count-inner { display: flex; align-items: center; gap: 2px; width: 100%; height: 16px; }
+.listing-card-photo-count-inner span { display: block; width: 7px; height: 13.8px; }
+.listing-card-photo-count svg { display: block; width: 15px; height: 15px; }
+.listing-card-content { display: flex; flex-direction: column; flex-grow: 1; flex-basis: 0%; width: 100%; height: 165.02px; min-height: 0; max-width: 100%; padding: 8px 4px; }
+.listing-card-copy { position: relative; flex-grow: 1; flex-basis: 0%; width: 100%; height: 107.02px; padding-bottom: 4px; }
+.listing-card-title { display: block; width: 100%; height: 48px; overflow: hidden; color: #222; font-size: 16px; font-weight: 400; line-height: 24px; overflow-wrap: anywhere; text-decoration: none; }
+.listing-card-title:hover { color: #222; }
+.listing-card-condition-wrapper { display: table; width: 100%; height: 24.02px; table-layout: fixed; }
+.listing-card-condition { display: block; width: 100%; height: 20.02px; max-width: 100%; margin-top: 4px; overflow: hidden; color: #8c8c8c; font-size: 14px; line-height: 20.02px; text-overflow: ellipsis; white-space: nowrap; }
+.listing-card-price { display: block; height: 30px; margin: 0; color: #d0021b; font-size: 16px; font-weight: 700; line-height: 30px; }
+.listing-card-giveaway { color: #49a2a1; vertical-align: middle; }
+.listing-card-giveaway-icon { display: inline-block; width: 30px; height: 30px; background: url("https://static.chotot.com/storage/C2C_CDN_STAGING/d8d4dd03d80c145fcb0b53966ccc53f1.png") left center / contain no-repeat; vertical-align: middle; }
+.listing-card-giveaway-text { margin-left: 5px; vertical-align: bottom; }
+.listing-card-footer { display: flex; bottom: -6px; justify-content: space-between; align-items: center; width: 100%; height: 42px; flex-shrink: 0; color: #8c8c8c; }
+.listing-card-location-wrapper { display: flex; align-items: flex-start; width: calc(100% - 21px); height: 42px; }
+.listing-card-location-wrapper > svg { display: block; width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px; }
+.listing-card-location { display: flex; flex-direction: column; width: 100%; height: 40px; max-width: calc(100% - 15px); margin-top: 2px; overflow: hidden; font-size: 11px; line-height: 12.65px; text-transform: capitalize; vertical-align: middle; text-overflow: ellipsis; white-space: nowrap; }
+.listing-card-location span { display: block; max-width: calc(100% - 6px); height: 20px; margin: 0 3px; overflow: hidden; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.listing-card-feedback { position: relative; width: 20px; height: 24.39px; background: #fff; }
+.listing-card-more { display: block; width: 100%; height: 24.39px; padding: 0; border: 0; background: none; color: #000; text-align: center; }
+.listing-card-more svg { display: inline; width: 20px; height: 20px; font-size: 20px; line-height: 23px; }
+.listing-card-feedback .dropdown-menu { font-family: "Reddit Sans", sans-serif; }
+.listing-card-promotion { display: inline-flex; align-items: center; justify-content: center; position: absolute; top: 10px; left: 10px; z-index: 1; max-width: calc(100% - 64px); min-height: 26px; padding: 4px 10px; border: 1px solid #ffe3a0; border-radius: 8px; background: linear-gradient(135deg, #fff2bd, #ffd36e); color: #79500b; box-shadow: 0 2px 6px rgba(92,59,0,.12); font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .3px; white-space: nowrap; }
+.listing-card-stock { position: absolute; left: 4px; bottom: 30px; color: #fff; background: rgba(0,0,0,.5); font-size: 12px; line-height: 18px; }
+#product-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-left: 0; margin-right: 0; }
+#product-list > .listing-card { min-width: 0; }
+@media (max-width: 575.98px) {
+  #product-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+}
+
+.listing-card-image { transition: transform 320ms ease; }
+.listing-card-favorite svg { transform-origin: center; transition: transform 180ms ease, color 180ms ease, opacity 180ms ease; }
+.listing-card-favorite:active svg { transform: scale(.92); }
+
+@media (hover: hover) and (pointer: fine) {
+  .listing-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,.07); }
+  .listing-card:hover .listing-card-image { transform: scale(1.08); }
+  .listing-card-favorite:hover svg { transform: scale(1.12); }
+  .listing-card-favorite:hover { background-color: #fff; border-color: #fecdd3; box-shadow: 0 3px 10px rgba(15,23,42,.16); }
+  .listing-card-favorite:hover .listing-card-heart-outline { color: #e63846; }
+  .listing-card-favorite:active svg { transform: scale(.92); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listing-card,
+  .listing-card-image,
+  .listing-card-photo-footer,
+  .listing-card-favorite,
+  .listing-card-favorite svg { transition: none; }
+  .listing-card:hover,
+  .listing-card-favorite:hover svg,
+  .listing-card-favorite:active svg { transform: none; }
+  .listing-card:hover .listing-card-image { transform: scale(1.04); }
+}

@@ -1,0 +1,83 @@
+@font-face {
+  font-family: "Reddit Sans";
+  font-style: normal;
+  font-weight: 400;
+  src: url("https://fonts.gstatic.com/s/redditsans/v6/EYqgmaFOxq1T_-ETdN7EKSlnU2dHRsBCV5uxbYxmAg.woff") format("woff");
+}
+
+@font-face {
+  font-family: "Reddit Sans";
+  font-style: normal;
+  font-weight: 700;
+  src: url("https://fonts.gstatic.com/s/redditsans/v6/EYqgmaFOxq1T_-ETdN7EKSlnU2dHRsBCV5uxiotmAg.woff") format("woff");
+}
+
+@font-face {
+  font-family: "Reddit Sans";
+  font-style: normal;
+  font-weight: 200 900;
+  src: url("https://fonts.gstatic.com/s/redditsans/v6/EYq3maFOxq1T_-ETdN7EKQNre5a92XNF.woff2") format("woff2");
+}
+
+product-feed-tabs {
+  display: flex;
+  position: sticky;
+  top: 64px;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 100%;
+  height: 72px;
+  padding: 16px;
+  border-radius: 12px;
+  background-color: #fff;
+  color: #000;
+  font-family: "Reddit Sans", sans-serif;
+  font-size: 16px;
+  line-height: 18.4px;
+  overflow-x: auto;
+}
+
+product-feed-tabs .product-feed-tab-wrap {
+  display: flex;
+  position: relative;
+  flex-shrink: 0;
+  align-items: center;
+  height: 40px;
+}
+
+product-feed-tabs .product-feed-tab-wrap:nth-child(1) { width: 144.8px; }
+product-feed-tabs .product-feed-tab-wrap:nth-child(2) { width: 104.73px; }
+product-feed-tabs .product-feed-tab-wrap:nth-child(3) { width: 81.09px; }
+
+product-feed-tabs .product-feed-tab {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: #757575;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+product-feed-tabs .product-feed-tab[aria-selected="true"] { color: #222; }
+product-feed-tabs .product-feed-tab:focus-visible { outline: 2px solid #222; outline-offset: -2px; }
+product-feed-tabs .product-feed-video-glyph {
+  display: block;
+  position: absolute;
+  right: 0;
+  width: 9px;
+  height: 18.39px;
+  color: #757575;
+  pointer-events: none;
+}

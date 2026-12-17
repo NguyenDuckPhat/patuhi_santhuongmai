@@ -1,13 +1,20 @@
 const express = require('express');
 const router = express.Router();
 const adminController = require('../../controllers/adminController');
+const promotionController = require('../../controllers/promotionController');
+const membershipController = require('../../controllers/membershipController');
+const paymentController = require('../../controllers/paymentController');
 const { authenticate, authorize } = require('../../middlewares/auth');
+const recaptchaSettingsController = require('../../controllers/recaptchaSettingsController');
 
 // Toàn bộ route admin yêu cầu đăng nhập và có role admin
 router.use(authenticate, authorize('admin'));
+router.get('/settings/recaptcha', recaptchaSettingsController.getSettings);
+router.patch('/settings/recaptcha', recaptchaSettingsController.updateSettings);
 
 // 1. Thống kê tổng quan (Dashboard)
 router.get('/dashboard/stats', adminController.getDashboardStats);
+router.get('/dashboard/product-status', adminController.getProductStatusStats);
 
 // 2. Duyệt tin đăng
 router.get('/products', adminController.getProductsForAdmin);
@@ -32,5 +39,17 @@ router.patch('/reports/:id/process', adminController.processReport);
 router.get('/comments', adminController.getCommentsForAdmin);
 router.patch('/comments/:id/review', adminController.reviewComment);
 router.delete('/comments/:id', adminController.deleteComment);
+
+// 7. Quản lý yêu cầu quảng bá và gói dịch vụ
+router.get('/promotions', promotionController.getPurchasesForAdmin);
+router.patch('/promotions/:id/review', promotionController.reviewPurchase);
+router.get('/membership/plans', membershipController.getAdminPlans);
+router.patch('/membership/plans/:id', membershipController.saveAdminPlan);
+router.get('/membership/overview', membershipController.getAdminOverview);
+router.get('/membership/services', paymentController.getAdminServices);
+router.patch('/membership/services/:id', paymentController.updateAdminService);
+router.patch('/users/:id/quotas', paymentController.adjustAdminQuota);
+router.get('/payments', paymentController.getAdminPayments);
+router.get('/quota-usage', paymentController.getAdminUsage);
 
 module.exports = router;

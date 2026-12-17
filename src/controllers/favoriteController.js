@@ -1,5 +1,6 @@
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
+const { getVisibleProductWhere } = require('../utils/productVisibility');
 
 const getModels = () => initModels(getSequelize());
 
@@ -14,6 +15,8 @@ const getMyFavorites = async (req, res) => {
         {
           model: Product,
           as: 'product',
+          where: getVisibleProductWhere(req.user),
+          required: true,
           include: [
             {
               model: ProductImage,
@@ -77,6 +80,7 @@ const addFavorite = async (req, res) => {
         message: 'Sản phẩm không tồn tại.'
       });
     }
+    if (product.status !== 'approved' || product.quota_hidden) return res.status(404).json({ success: false, message: 'Không tìm thấy sản phẩm này.' });
 
     // Không thể tự yêu thích sản phẩm của chính mình
     if (product.user_id === req.user.id) {

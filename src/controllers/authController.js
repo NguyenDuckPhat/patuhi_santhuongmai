@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { Op } = require('sequelize');
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
+const { jwtSecret } = require('../config/security');
 
 const getModels = () => initModels(getSequelize());
 
@@ -15,7 +16,7 @@ const generateToken = (user) => {
       email: user.email,
       role: user.role
     },
-    process.env.JWT_SECRET || 'patuhi_super_secret_jwt_key_2026_xyz!',
+    jwtSecret(),
     {
       expiresIn: process.env.JWT_EXPIRES_IN || '7d'
     }
@@ -44,16 +45,13 @@ const register = async (req, res) => {
     }
 
     // Nếu là tài khoản đầu tiên trong hệ thống, tự động cấp quyền admin
-    const totalUsers = await User.count();
-    const role = totalUsers === 0 ? 'admin' : 'member';
-
     const newUser = await User.create({
       username,
       email,
       password,
       full_name,
       phone: phone || null,
-      role,
+      role: 'member',
       status: 'active'
     });
 
@@ -63,6 +61,8 @@ const register = async (req, res) => {
     res.cookie('token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
       maxAge: 7 * 24 * 60 * 60 * 1000 // 7 ngày
     });
 

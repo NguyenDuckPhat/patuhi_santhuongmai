@@ -2,6 +2,8 @@ const { Op, fn, col, Transaction } = require('sequelize');
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
 const { getViolationBanThreshold, recordProductViolation } = require('../utils/recordProductViolation');
+const { emitNotificationsUpdated } = require('../utils/notifications');
+const { getProductDateWhere } = require('../utils/productDateFilter');
 
 const getModels = () => initModels(getSequelize());
 
@@ -13,9 +15,9 @@ const getModels = () => initModels(getSequelize());
 const getProductsForAdmin = async (req, res) => {
   try {
     const { status = 'pending', page = 1, limit = 10, q } = req.query;
+    const where = getProductDateWhere(req.query);
     const { Product, ProductImage, Category, User } = getModels();
 
-    const where = {};
     if (status && status !== 'all') {
       where.status = status;
     }
@@ -53,6 +55,7 @@ const getProductsForAdmin = async (req, res) => {
       }
     });
   } catch (error) {
+    if (error.status === 400) return res.status(400).json({ success: false, message: error.message });
     console.error('Lỗi lấy danh sách duyệt tin:', error);
     return res.status(500).json({ success: false, message: 'Lỗi tải danh sách duyệt tin.', error: error.message });
   }
@@ -499,6 +502,7 @@ const getCommentsForAdmin = async (req, res) => {
       where,
       include: [
         { model: User, as: 'user', attributes: ['id', 'username', 'full_name', 'avatar'] },
+        { model: Comment, as: 'parent', attributes: ['id', 'content', 'status'] },
         {
           model: Product,
           as: 'product',
@@ -525,13 +529,44 @@ const reviewComment = async (req, res) => {
     if (!['approve', 'reject'].includes(action)) {
       return res.status(400).json({ success: false, message: 'Hành động không hợp lệ.' });
     }
-    const { Comment } = getModels();
-    const comment = await Comment.findByPk(req.params.id);
+    const { sequelize, Comment, Product, Notification } = getModels();
+    const recipientIds = new Set();
+    const comment = await sequelize.transaction(async (transaction) => {
+      const comment = await Comment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!comment) return null;
+
+      const parent = comment.parent_id
+        ? await Comment.findByPk(comment.parent_id, { attributes: ['id', 'user_id', 'status'], transaction })
+        : null;
+      if (action === 'approve' && comment.parent_id && parent?.status !== 'APPROVED') {
+        throw Object.assign(new Error('Vui lòng duyệt bình luận gốc trước khi duyệt câu trả lời.'), { status: 400 });
+      }
+      comment.status = action === 'approve' ? 'APPROVED' : 'REJECTED';
+      await comment.save({ transaction });
+      const product = await Product.findByPk(comment.product_id, { attributes: ['user_id'], transaction });
+      const recipientId = parent?.user_id || product?.user_id;
+      if (recipientId) recipientIds.add(recipientId);
+      if (action === 'approve' && recipientId && Number(recipientId) !== Number(comment.user_id)) {
+        // Duyệt lại cùng bình luận không tạo trùng thông báo hoặc đặt lại trạng thái đã đọc.
+        await Notification.findOrCreate({
+          where: { comment_id: comment.id },
+          defaults: { recipient_id: recipientId, actor_id: comment.user_id, product_id: comment.product_id, type: 'comment' },
+          transaction
+        });
+      } else if (action === 'reject') {
+        const replies = await Comment.findAll({ where: { parent_id: comment.id }, attributes: ['id'], transaction });
+        const where = { comment_id: [comment.id, ...replies.map(reply => reply.id)] };
+        const notifications = await Notification.findAll({ where, attributes: ['recipient_id'], transaction });
+        notifications.forEach(notification => recipientIds.add(notification.recipient_id));
+        await Notification.destroy({ where, transaction });
+      }
+      return comment;
+    });
     if (!comment) return res.status(404).json({ success: false, message: 'Không tìm thấy bình luận.' });
-    comment.status = action === 'approve' ? 'APPROVED' : 'REJECTED';
-    await comment.save();
+    recipientIds.forEach(recipientId => emitNotificationsUpdated(req, recipientId));
     return res.json({ success: true, message: action === 'approve' ? 'Đã duyệt bình luận.' : 'Đã từ chối bình luận.', data: { comment } });
   } catch (error) {
+    if (error.status === 400) return res.status(400).json({ success: false, message: error.message });
     console.error('Lỗi duyệt bình luận:', error);
     return res.status(500).json({ success: false, message: 'Không thể xử lý bình luận.' });
   }
@@ -539,10 +574,22 @@ const reviewComment = async (req, res) => {
 
 const deleteComment = async (req, res) => {
   try {
-    const { Comment } = getModels();
-    const comment = await Comment.findByPk(req.params.id);
+    const { sequelize, Comment, Notification } = getModels();
+    const recipientIds = new Set();
+    const comment = await sequelize.transaction(async transaction => {
+      const comment = await Comment.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!comment) return null;
+      const replies = await Comment.findAll({ where: { parent_id: comment.id }, attributes: ['id'], transaction });
+      const notifications = await Notification.findAll({
+        where: { comment_id: [comment.id, ...replies.map(reply => reply.id)] },
+        attributes: ['recipient_id'], transaction
+      });
+      notifications.forEach(notification => recipientIds.add(notification.recipient_id));
+      await comment.destroy({ transaction });
+      return comment;
+    });
     if (!comment) return res.status(404).json({ success: false, message: 'Không tìm thấy bình luận.' });
-    await comment.destroy();
+    recipientIds.forEach(recipientId => emitNotificationsUpdated(req, recipientId));
     return res.json({ success: true, message: 'Đã xóa bình luận.' });
   } catch (error) {
     console.error('Lỗi xóa bình luận:', error);
@@ -553,6 +600,33 @@ const deleteComment = async (req, res) => {
 // ==========================================
 // 5. THỐNG KÊ (DASHBOARD STATS)
 // ==========================================
+
+const getProductStatusStats = async (req, res) => {
+  try {
+    const where = getProductDateWhere(req.query);
+    const { Product } = getModels();
+    const counts = await Product.findAll({
+      attributes: ['status', [fn('COUNT', col('id')), 'count']],
+      where,
+      group: ['status']
+    });
+    const products = { total: 0, approved: 0, pending: 0, sold: 0, rejected: 0, hidden: 0 };
+    for (const item of counts) {
+      const count = Number(item.get('count'));
+      products[item.status] = count;
+      products.total += count;
+    }
+    return res.json({ success: true, data: {
+      products,
+      from_date: req.query.from_date || '',
+      to_date: req.query.to_date || ''
+    } });
+  } catch (error) {
+    if (error.status === 400) return res.status(400).json({ success: false, message: error.message });
+    console.error('Lỗi thống kê trạng thái tin đăng:', error);
+    return res.status(500).json({ success: false, message: 'Không thể tải thống kê trạng thái tin đăng.' });
+  }
+};
 
 const getDashboardStats = async (req, res) => {
   try {
@@ -652,5 +726,6 @@ module.exports = {
   getCommentsForAdmin,
   reviewComment,
   deleteComment,
-  getDashboardStats
+  getDashboardStats,
+  getProductStatusStats
 };

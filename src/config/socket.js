@@ -3,11 +3,13 @@ const jwt = require('jsonwebtoken');
 const { Op } = require('sequelize');
 const { getSequelize } = require('./database');
 const initModels = require('../models');
+const { jwtSecret, allowedOrigins } = require('./security');
 
 const initSocketIO = (server) => {
   const io = new Server(server, {
     cors: {
-      origin: '*',
+      origin: allowedOrigins(),
+      credentials: true,
       methods: ['GET', 'POST']
     }
   });
@@ -24,7 +26,7 @@ const initSocketIO = (server) => {
       }
       if (!token) return next(new Error('Bạn cần đăng nhập để kết nối chat.'));
 
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'patuhi_super_secret_jwt_key_2026_xyz!');
+      const decoded = jwt.verify(token, jwtSecret());
       const { User } = initModels(getSequelize());
       const user = await User.findByPk(decoded.id, { attributes: ['id', 'role', 'status'] });
       if (!user || user.status === 'locked' || !['member', 'admin'].includes(user.role)) {

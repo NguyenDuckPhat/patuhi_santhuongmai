@@ -7,8 +7,10 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/product-image-viewer.css">
   <style>
     .main-img-box {
+      position: relative;
       width: 100%;
       height: 420px;
       background: #f8f9fa;
@@ -17,11 +19,76 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      will-change: transform, box-shadow, background-color;
+      transition: transform .28s cubic-bezier(.22, .61, .36, 1), box-shadow .28s ease, background-color .28s ease;
+    }
+    .main-img-box.gallery-frame-changing {
+      transform: scale(.992);
+      background-color: #fff;
+      box-shadow: inset 0 0 0 1px #ffb347, 0 10px 26px rgba(255, 136, 0, .14);
     }
     .main-img-box img {
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
+      will-change: opacity, transform;
+      transition: opacity .24s ease, transform .28s cubic-bezier(.22, .61, .36, 1);
+    }
+    .main-img-box img.gallery-image-changing {
+      opacity: 0;
+      transform: scale(.985);
+    }
+    .gallery-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #e8ebf0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.95);
+      color: #333;
+      box-shadow: 0 2px 10px #0000001a;
+      font-size: 1.25rem;
+    }
+    .gallery-nav:hover { background: #fff3e0; color: var(--primary-hover); }
+    .gallery-nav:active { transform: translateY(-50%) scale(.94); }
+    .gallery-nav-prev { left: 12px; }
+    .gallery-nav-next { right: 12px; }
+    .gallery-counter {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      background: #000000a6;
+      color: #fff;
+      font-size: 0.8rem;
+      pointer-events: none;
+    }
+    .gallery-nav[hidden], .gallery-counter[hidden] { display: none; }
+    .gallery-thumbnail {
+      position: relative;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      flex-shrink: 0;
+    }
+    .gallery-video-badge { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; pointer-events: none; text-shadow: 0 2px 8px #000; font-size: 26px; }
+    #detail-main-video { width: 100%; height: 100%; object-fit: contain; background: #151515; }
+    #product-main-image-box [hidden] { display: none; }
+    .gallery-expand { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #fff; color: #222; }
+    .main-img-box:has(video:not([hidden])) .gallery-counter { bottom: 56px; }
+    .gallery-nav:focus-visible, .gallery-thumbnail:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .main-img-box, .main-img-box img { transition: none; }
+      .gallery-nav, .thumb-img { transition: none; }
     }
     .thumb-img {
       width: 70px;
@@ -66,9 +133,36 @@
       word-break: break-word;
       line-height: 1.6;
     }
+    .comment-replies {
+      margin: 16px 0 0 20px;
+      padding-left: 16px;
+      border-left: 2px solid #ffe0b2;
+    }
+    .comment-reply-item { background: #f8f9fa; }
+    .comment-reply-item .comment-avatar { width: 34px; height: 34px; }
+    .comment-reply-form { padding: 14px; background: #fff8ef; border-radius: 10px; }
+    .comment-reply-form textarea { resize: vertical; }
+    .comment-reply-status { color: #198754; font-size: 0.85rem; }
+    .comment-reply-status:empty { display: none; }
+    .comment-rating-stars { display: flex; align-items: center; gap: 2px; }
+    .comment-rating-star {
+      border: 0;
+      background: transparent;
+      color: #adb5bd;
+      font-size: 1.55rem;
+      line-height: 1;
+      padding: 3px;
+      transition: color 0.15s ease, transform 0.15s ease;
+    }
+    .comment-rating-star.is-active,
+    .comment-rating-star:hover { color: #f4b400; }
+    .comment-rating-star:hover { transform: scale(1.12); }
+    .comment-rating-star:focus-visible { outline: 2px solid #f4b400; outline-offset: 2px; border-radius: 4px; }
     @media (max-width: 575.98px) {
       .comment-avatar { width: 36px; height: 36px; }
       .comment-item { padding: 12px; }
+      .comment-replies { margin-left: 4px; padding-left: 10px; }
+      .comment-reply-form { padding: 10px; }
     }
   </style>
 </head>
@@ -104,9 +198,18 @@
 
       <!-- Left Column: Gallery & Description -->
       <div class="col-lg-8 d-none" id="col-left">
-        <div class="card border-0 shadow-sm rounded-4 p-3 mb-4 bg-white">
-          <div class="main-img-box mb-3">
-            <img id="detail-main-img" src="" alt="Sản phẩm">
+        <div class="card border-0 shadow-sm rounded-4 p-3 mb-4 bg-white" id="product-gallery" role="region" aria-label="Ảnh sản phẩm">
+          <div class="main-img-box mb-3" id="product-main-image-box">
+            <img id="detail-main-img" src="" alt="Sản phẩm" role="button" tabindex="0" aria-label="Mở ảnh lớn và thông tin sản phẩm" aria-haspopup="dialog">
+            <video id="detail-main-video" controls playsinline preload="metadata" aria-label="Video sản phẩm" hidden></video>
+            <button type="button" class="gallery-expand" id="detail-media-expand" aria-label="Mở ảnh hoặc video lớn" aria-haspopup="dialog"><i class="bi bi-arrows-fullscreen" aria-hidden="true"></i></button>
+            <button type="button" class="gallery-nav gallery-nav-prev" id="detail-image-prev" aria-label="Xem ảnh trước" aria-controls="detail-main-img" hidden>
+              <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="gallery-nav gallery-nav-next" id="detail-image-next" aria-label="Xem ảnh tiếp theo" aria-controls="detail-main-img" hidden>
+              <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+            <span class="gallery-counter" id="detail-image-counter" role="status" aria-live="polite" aria-atomic="true" hidden></span>
           </div>
           <div class="d-flex gap-2 overflow-auto pb-2" id="detail-thumbnails">
             <!-- Thumbs -->
@@ -118,6 +221,24 @@
           <div id="detail-description" class="text-secondary" style="white-space: pre-line; line-height: 1.7;">
           </div>
         </div>
+        <section class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white" id="detail-warranty-section" hidden>
+          <h5 class="fw-bold mb-3"><i class="bi bi-shield-check text-warning me-2" aria-hidden="true"></i>Chính sách bảo hành</h5>
+          <p id="detail-warranty-duration" class="fw-semibold"></p>
+          <div id="detail-warranty-policy" style="white-space: pre-wrap; overflow-wrap: anywhere;"></div>
+          <p class="text-muted small mt-3 mb-0">Thông tin do người bán cung cấp. Hãy xác nhận điều kiện bảo hành trước khi giao dịch.</p>
+        </section>
+        <section class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white" id="detail-sale-section" hidden>
+          <h5 class="fw-bold mb-3"><i class="bi bi-clipboard-check text-warning me-2" aria-hidden="true"></i>Thông tin mua bán</h5>
+          <dl class="mb-0">
+            <div id="detail-is-negotiable-row" class="mb-3" hidden><dt>Giá bán</dt><dd id="detail-is-negotiable" class="mb-0 text-secondary"></dd></div>
+            <div id="detail-defect-details-row" class="mb-3" hidden><dt>Lỗi/khuyết điểm và lịch sử sửa chữa</dt><dd id="detail-defect-details" class="mb-0 text-secondary" style="white-space: pre-wrap; overflow-wrap: anywhere;"></dd></div>
+            <div id="detail-accessories-row" class="mb-3" hidden><dt>Phụ kiện đi kèm</dt><dd id="detail-accessories" class="mb-0 text-secondary" style="white-space: pre-wrap; overflow-wrap: anywhere;"></dd></div>
+            <div id="detail-delivery-method-row" class="mb-3" hidden><dt>Hình thức giao nhận</dt><dd id="detail-delivery-method" class="mb-0 text-secondary"></dd></div>
+            <div id="detail-delivery-details-row" class="mb-3" hidden><dt>Chi tiết giao nhận và phí vận chuyển</dt><dd id="detail-delivery-details" class="mb-0 text-secondary" style="white-space: pre-wrap; overflow-wrap: anywhere;"></dd></div>
+            <div id="detail-return-policy-row" class="mb-3" hidden><dt>Kiểm tra hàng và đổi trả</dt><dd id="detail-return-policy" class="mb-0 text-secondary" style="white-space: pre-wrap; overflow-wrap: anywhere;"></dd></div>
+          </dl>
+          <p class="text-muted small mt-2 mb-0">Thông tin do người bán cung cấp. Hai bên nên thống nhất trước khi giao dịch.</p>
+        </section>
         <!-- Đánh giá và bình luận sản phẩm -->
         <section class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white" id="product-comments">
           <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
@@ -130,6 +251,10 @@
             <a href="#" id="comment-login-link" class="fw-bold text-decoration-none ms-1">Đăng nhập ngay</a>
           </div>
 
+          <div id="comment-owner" class="alert alert-light border d-none mb-4" role="status">
+            <i class="bi bi-info-circle text-primary me-2" aria-hidden="true"></i>Đây là tin đăng của bạn. Nhấn “Trả lời” bên dưới bình luận để phản hồi khách hàng.
+          </div>
+
           <form id="comment-form" class="d-none mb-4" onsubmit="submitComment(event)">
             <div class="d-flex align-items-start gap-3">
               <img id="comment-avatar" src="/uploads/avatars/default.png" class="rounded-circle comment-avatar" alt="Avatar người dùng">
@@ -137,15 +262,19 @@
                 <div class="fw-semibold small mb-2" id="comment-user-name"></div>
                 <textarea id="comment-content" class="form-control" rows="3" maxlength="1000" placeholder="Hãy chia sẻ cảm nhận của bạn về sản phẩm này..."></textarea>
                 <div id="comment-rating-row" class="mt-2" hidden>
-                  <label for="comment-rating" class="form-label small">Đánh giá người bán (không bắt buộc)</label>
-                  <select id="comment-rating" class="form-select form-select-sm">
-                    <option value="">Chọn số sao</option>
-                    <option value="5">5 sao</option>
-                    <option value="4">4 sao</option>
-                    <option value="3">3 sao</option>
-                    <option value="2">2 sao</option>
-                    <option value="1">1 sao</option>
-                  </select>
+                  <div class="form-label small mb-1" id="comment-rating-label">Đánh giá người bán (không bắt buộc)</div>
+                  <input type="hidden" id="comment-rating" value="">
+                  <div class="d-flex align-items-center flex-wrap gap-2">
+                    <div class="comment-rating-stars" id="comment-rating-stars" role="radiogroup" aria-labelledby="comment-rating-label">
+                      <button type="button" class="comment-rating-star" role="radio" aria-checked="false" aria-label="1 sao" data-rating="1" tabindex="0"><i class="bi bi-star" aria-hidden="true"></i></button>
+                      <button type="button" class="comment-rating-star" role="radio" aria-checked="false" aria-label="2 sao" data-rating="2" tabindex="-1"><i class="bi bi-star" aria-hidden="true"></i></button>
+                      <button type="button" class="comment-rating-star" role="radio" aria-checked="false" aria-label="3 sao" data-rating="3" tabindex="-1"><i class="bi bi-star" aria-hidden="true"></i></button>
+                      <button type="button" class="comment-rating-star" role="radio" aria-checked="false" aria-label="4 sao" data-rating="4" tabindex="-1"><i class="bi bi-star" aria-hidden="true"></i></button>
+                      <button type="button" class="comment-rating-star" role="radio" aria-checked="false" aria-label="5 sao" data-rating="5" tabindex="-1"><i class="bi bi-star" aria-hidden="true"></i></button>
+                    </div>
+                    <span class="small text-muted" id="comment-rating-value" aria-live="polite">Chưa chọn</span>
+                    <button type="button" class="btn btn-link btn-sm p-0 d-none" id="comment-rating-clear">Bỏ chọn</button>
+                  </div>
                 </div>
                 <div class="d-flex justify-content-between align-items-center mt-2">
                   <span class="text-muted small" id="comment-counter">0/1000</span>
@@ -161,6 +290,22 @@
           <div id="comment-empty" class="text-center text-muted py-4 d-none">
             Chưa có bình luận nào cho sản phẩm này. Hãy là người đầu tiên chia sẻ cảm nhận!
           </div>
+          <template id="comment-reply-template">
+            <form class="comment-reply-form mt-3" hidden>
+              <label class="form-label small fw-semibold" data-reply-label></label>
+              <textarea class="form-control" name="content" rows="3" maxlength="1000" required placeholder="Nhập câu trả lời của bạn..."></textarea>
+              <p class="form-text mb-2" data-reply-note>Câu trả lời sẽ hiển thị sau khi được quản trị viên duyệt.</p>
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span class="text-muted small" data-reply-counter>0/1000</span>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-light btn-sm rounded-pill px-3" data-reply-cancel>Hủy</button>
+                  <button type="submit" class="btn btn-warning btn-sm text-dark fw-semibold rounded-pill px-3">
+                    <i class="bi bi-send me-1" aria-hidden="true"></i>Gửi trả lời
+                  </button>
+                </div>
+              </div>
+            </form>
+          </template>
         </section>
       </div>
 
@@ -177,6 +322,19 @@
 
           <h4 class="fw-bold mb-2 text-dark" id="detail-title"></h4>
           <div class="fs-3 fw-bold text-danger mb-3" id="detail-price"></div>
+
+          <div class="alert mb-3" id="detail-status-panel" role="status" hidden>
+            <div class="d-flex align-items-start gap-2">
+              <i id="detail-status-icon" aria-hidden="true"></i>
+              <div class="flex-grow-1 text-break">
+                <div class="small mb-1">Trạng thái bài đăng: <strong id="detail-status"></strong></div>
+                <p class="small mb-0" id="detail-status-message"></p>
+                <p class="small mt-2 mb-0" id="detail-rejection-reason-row" hidden>
+                  <strong>Lý do từ chối:</strong> <span id="detail-rejection-reason"></span>
+                </p>
+              </div>
+            </div>
+          </div>
 
           <ul class="list-unstyled text-muted small mb-4">
             <li class="mb-2" id="detail-brand-row" hidden><i class="bi bi-tag me-2 text-warning"></i>Hãng: <strong class="text-dark" id="detail-brand"></strong></li>
@@ -217,9 +375,7 @@
                   Bạn có thể kiểm tra lại sau khi tải lại trang.
                 </p>
                 <div class="small" id="real-order-summary"></div>
-                <a href="/profile?tab=buy-orders" class="btn btn-sm btn-outline-success rounded-pill mt-2">
-                  <i class="bi bi-bag-check me-1"></i>Xem đơn hàng của tôi
-                </a>
+                <a href="/profile?tab=buy-orders" class="btn btn-sm btn-outline-success rounded-pill mt-2">Xem ??n h?ng c?a t?i</a>
               </div>
             </div>
           </div>
@@ -285,7 +441,8 @@
           <div class="modal-body">
             <p class="text-muted small">Giá niêm yết: <strong id="offer-listed-price" class="text-danger"></strong></p>
             <label for="price-offer-amount" class="form-label fw-semibold">Mức giá bạn muốn mua (VNĐ)</label>
-            <input type="number" class="form-control" id="price-offer-amount" min="1000" step="1000" required placeholder="Nhập giá đề nghị">
+            <input type="number" class="form-control" id="price-offer-amount" min="1000" step="1000" required placeholder="Nhập giá đề nghị" aria-describedby="price-offer-hint">
+            <div class="form-text" id="price-offer-hint">Giá đề nghị phải là bội số của 1.000 VNĐ.</div>
           </div>
           <div class="modal-footer border-0 pt-0">
             <button type="button" class="btn btn-light" data-bs-dismiss="modal">Hủy</button>
@@ -492,6 +649,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="/js/main.js"></script>
-  <script src="/js/product-detail.js"></script>
+  <script src="/js/product-image-viewer.js"></script>
+  <script src="/js/product-detail.js?v=image-viewer-1"></script>
 </body>
 </html>

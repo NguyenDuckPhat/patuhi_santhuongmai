@@ -4,8 +4,22 @@ const path = require('path');
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
 const { recordProductViolation } = require('../utils/recordProductViolation');
+const { getCurrentQuota, countActiveListings, transactionOptions, usageLog } = require('../utils/membership');
+const parseProductWarranty = require('../utils/productWarranty');
+const parseProductSaleDetails = require('../utils/productSaleDetails');
+const { isProductVideo, productMediaError } = require('../utils/productMedia');
 
 const getModels = () => initModels(getSequelize());
+const isValidProductPrice = (value) => {
+  if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'string' && !value.trim())) return false;
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0;
+};
+const invalidProductPriceResponse = (res) => res.status(400).json({
+  success: false,
+  message: 'Giá bán phải là số hợp lệ và không được âm.',
+  errors: [{ field: 'price', msg: 'Giá bán phải là số hợp lệ và không được âm.' }]
+});
 
 const getOrCreateCustomCategory = async (Category, name) => {
   const trimmedName = typeof name === 'string' ? name.trim() : '';
@@ -44,9 +58,20 @@ const getProducts = async (req, res) => {
 
     const { Product, ProductImage, Category, User, Favorite } = getModels();
 
-    const where = {
-      status: 'approved' // Mặc định chỉ hiển thị tin đã được quản trị viên duyệt
-    };
+    for (const field of ['min_price', 'max_price']) {
+      const value = req.query[field];
+      if (value === undefined || value === '') continue;
+      const amount = Number(value);
+      if (!Number.isFinite(amount) || amount < 0) {
+        return res.status(400).json({ success: false, message: 'Giá lọc phải là số không âm.' });
+      }
+    }
+
+  const where = {
+    status: 'approved', // Mặc định chỉ hiển thị tin đã được quản trị viên duyệt
+    quota_hidden: false,
+    is_out_of_stock: false
+  };
 
     // Tìm kiếm theo từ khóa trong tiêu đề hoặc mô tả
     if (q && q.trim()) {
@@ -80,7 +105,27 @@ const getProducts = async (req, res) => {
 
     // Sắp xếp
     let order = [['created_at', 'DESC']];
+    if (sort === 'newest') {
+      const dialect = getSequelize().getDialect();
+      if (dialect === 'sqlite') {
+        order = [
+          [getSequelize().literal("CASE WHEN datetime(Product.vip_until) > datetime('now') THEN 1 ELSE 0 END"), 'DESC'],
+          [getSequelize().literal("CASE WHEN datetime(Product.featured_until) > datetime('now') THEN 1 ELSE 0 END"), 'DESC'],
+          [getSequelize().literal('CASE WHEN Product.bumped_at > Product.created_at THEN Product.bumped_at ELSE Product.created_at END'), 'DESC'],
+          ['id', 'DESC']
+        ];
+      } else {
+        const now = new Date().toISOString().replace('T', ' ').replace('Z', '');
+        order = [
+          [getSequelize().literal(`CASE WHEN Product.vip_until > '${now}' THEN 1 ELSE 0 END`), 'DESC'],
+          [getSequelize().literal(`CASE WHEN Product.featured_until > '${now}' THEN 1 ELSE 0 END`), 'DESC'],
+          [getSequelize().literal('CASE WHEN Product.bumped_at > Product.created_at THEN Product.bumped_at ELSE Product.created_at END'), 'DESC'],
+          ['id', 'DESC']
+        ];
+      }
+    }
     if (sort === 'price_asc') order = [['price', 'ASC']];
+    if (sort === 'recent') order = [['created_at', 'DESC'], ['id', 'DESC']];
     if (sort === 'price_desc') order = [['price', 'DESC']];
     if (sort === 'views') order = [['views', 'DESC']];
 
@@ -92,7 +137,9 @@ const getProducts = async (req, res) => {
         {
           model: ProductImage,
           as: 'images',
-          attributes: ['id', 'image_url', 'is_primary']
+          attributes: ['id', 'image_url', 'is_primary'],
+          separate: true,
+          order: [['is_primary', 'DESC'], ['id', 'ASC']]
         },
         {
           model: Category,
@@ -108,6 +155,7 @@ const getProducts = async (req, res) => {
       order,
       limit: parseInt(limit),
       offset: parseInt(offset),
+      subQuery: false,
       distinct: true
     });
 
@@ -183,7 +231,7 @@ const getProductById = async (req, res) => {
     // Nếu sản phẩm chưa duyệt hoặc bị từ chối/ẩn, chỉ chủ sở hữu hoặc admin mới xem được
     const isOwner = req.user && req.user.id === product.user_id;
     const isAdmin = req.user && req.user.role === 'admin';
-    if (product.status !== 'approved' && !isOwner && !isAdmin) {
+    if ((product.status !== 'approved' || product.quota_hidden) && !isOwner && !isAdmin) {
       return res.status(403).json({
         success: false,
         message: 'Sản phẩm này hiện chưa được công khai hoặc đang chờ kiểm duyệt.'
@@ -210,7 +258,8 @@ const getProductById = async (req, res) => {
       where: {
         category_id: product.category_id,
         id: { [Op.ne]: product.id },
-        status: 'approved'
+        status: 'approved',
+        quota_hidden: false
       },
       include: [{ model: ProductImage, as: 'images', attributes: ['id', 'image_url', 'is_primary'] }],
       limit: 4,
@@ -220,6 +269,14 @@ const getProductById = async (req, res) => {
     const productData = product.toJSON();
     productData.is_favorited = isFavorited;
     productData.is_owner = isOwner;
+    if (isOwner || isAdmin) {
+      const { UserSubscription, MembershipPlan } = getModels();
+      const now = new Date();
+      const subscription = await UserSubscription.findOne({ where: { user_id: product.user_id, status: 'active', starts_at: { [Op.lte]: now }, ends_at: { [Op.gt]: now } }, include: [{ model: MembershipPlan, as: 'plan' }], order: [['ends_at', 'DESC']] });
+      productData.seller_membership = subscription
+        ? { code: subscription.plan.code, badge: subscription.plan_snapshot?.seller_badge || subscription.plan.seller_badge }
+        : { code: 'free', badge: 'Thường' };
+    }
 
     return res.status(200).json({
       success: true,
@@ -242,7 +299,14 @@ const getProductById = async (req, res) => {
 const createProduct = async (req, res) => {
   try {
     const { title, description, price, category_id, category_name, brand, model, condition, condition_detail, location, phone_contact } = req.body;
-    const { Product, ProductImage, Category } = getModels();
+    const { sequelize, Product, ProductImage, Category, User, QuotaUsageLog } = getModels();
+
+    if (!isValidProductPrice(price)) return invalidProductPriceResponse(res);
+    const mediaError = productMediaError((req.files || []).map(file => file.filename));
+    if (mediaError) return res.status(400).json({ success: false, message: mediaError });
+    let saleMetadata;
+    try { saleMetadata = { ...parseProductWarranty(req.body), ...parseProductSaleDetails(req.body) }; }
+    catch (error) { return res.status(400).json({ success: false, message: error.message, errors: [{ field: error.field, msg: error.message }] }); }
 
     // Tạo hoặc lấy danh mục nhập tay, hoặc kiểm tra danh mục đã chọn.
     const category = category_name
@@ -258,30 +322,44 @@ const createProduct = async (req, res) => {
     // Tạo sản phẩm (Trạng thái mặc định: 'pending' chờ admin duyệt; Admin đăng thì 'approved' ngay)
     const initialStatus = req.user.role === 'admin' ? 'approved' : 'pending';
 
-    const newProduct = await Product.create({
-      user_id: req.user.id,
-      category_id: category.id,
-      brand: brand ? brand.trim().slice(0, 100) : null,
-      model: model ? model.trim().slice(0, 100) : null,
-      title: title.trim(),
-      description: description.trim(),
-      price: parseFloat(price),
-      condition: condition || 'used',
-      condition_detail: condition === 'other' && condition_detail ? condition_detail.trim().slice(0, 100) : null,
-      location: location.trim(),
-      phone_contact: phone_contact || req.user.phone || null,
-      status: initialStatus
+    const newProduct = await sequelize.transaction(transactionOptions(), async transaction => {
+      const lockedUser = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
+      let quota = null;
+      if (req.user.role !== 'admin') {
+        const state = await getCurrentQuota(req.user.id, { transaction, lock: true });
+        quota = state.quota;
+        const activeCount = await countActiveListings(Product, req.user.id, transaction);
+        if (Number(quota.listing_used) >= Number(quota.listing_limit) + Number(quota.extra_listings)) {
+          throw Object.assign(new Error('Bạn đã dùng hết lượt đăng trong chu kỳ hiện tại. Nâng cấp PRO/VIP hoặc mua thêm lượt đăng để tiếp tục.'), { status: 429, code: 'LISTING_QUOTA_EXHAUSTED' });
+        }
+        if (activeCount >= Number(quota.active_listing_limit)) {
+          throw Object.assign(new Error(`Gói ${state.plan.name} giới hạn ${quota.active_listing_limit} tin đang hoạt động. Hãy ẩn hoặc đánh dấu đã bán một tin, hoặc nâng cấp gói.`), { status: 409, code: 'ACTIVE_LISTING_LIMIT' });
+        }
+      }
+      const created = await Product.create({
+        user_id: req.user.id,
+        category_id: category.id,
+        brand: brand ? brand.trim().slice(0, 100) : null,
+        model: model ? model.trim().slice(0, 100) : null,
+        title: title.trim(),
+        description: description.trim(),
+        price: Number(price),
+        condition: condition || 'used',
+        condition_detail: condition === 'other' && condition_detail ? condition_detail.trim().slice(0, 100) : null,
+        location: location.trim(),
+        phone_contact: phone_contact || req.user.phone || null,
+        ...saleMetadata,
+        status: initialStatus
+      }, { transaction });
+      if (req.files?.length) await ProductImage.bulkCreate(req.files.map((file, index) => ({
+        product_id: created.id, image_url: `/uploads/products/${file.filename}`, is_primary: index === 0
+      })), { transaction });
+      if (quota) {
+        await quota.increment('listing_used', { by: 1, transaction });
+        await usageLog(QuotaUsageLog, { user_id: req.user.id, quota_id: quota.id, product_id: created.id, actor_id: req.user.id, action: 'create_listing', quantity: 1 }, transaction);
+      }
+      return created;
     });
-
-    // Lưu các hình ảnh tải lên
-    if (req.files && req.files.length > 0) {
-      const imageRecords = req.files.map((file, index) => ({
-        product_id: newProduct.id,
-        image_url: `/uploads/products/${file.filename}`,
-        is_primary: index === 0
-      }));
-      await ProductImage.bulkCreate(imageRecords);
-    }
 
     // Lấy lại thông tin chi tiết kèm ảnh vừa tạo
     const createdProduct = await Product.findByPk(newProduct.id, {
@@ -298,6 +376,8 @@ const createProduct = async (req, res) => {
       }
     });
   } catch (error) {
+    if (error.name === 'SequelizeForeignKeyConstraintError') return res.status(409).json({ success: false, message: 'Không thể tạo tin đăng lúc này do thay đổi hạn mức. Vui lòng thử lại.' });
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message, code: error.code });
     console.error('Lỗi đăng tin bán sản phẩm:', error);
     return res.status(500).json({
       success: false,
@@ -333,6 +413,15 @@ const updateProduct = async (req, res) => {
       });
     }
 
+    if (price !== undefined && !isValidProductPrice(price)) return invalidProductPriceResponse(res);
+    const removedIds = new Set((Array.isArray(remove_image_ids) ? remove_image_ids : String(remove_image_ids || '').split(',')).map(Number));
+    const retainedMedia = product.images.filter(image => !removedIds.has(Number(image.id)));
+    const mediaError = productMediaError([...retainedMedia.map(image => image.image_url), ...(req.files || []).map(file => file.filename)]);
+    if (mediaError) return res.status(400).json({ success: false, message: mediaError });
+    let saleMetadata;
+    try { saleMetadata = { ...parseProductWarranty(req.body, product), ...parseProductSaleDetails(req.body) }; }
+    catch (error) { return res.status(400).json({ success: false, message: error.message, errors: [{ field: error.field, msg: error.message }] }); }
+
     if (category_name) {
       const cat = await getOrCreateCustomCategory(Category, category_name);
       if (!cat) {
@@ -351,17 +440,19 @@ const updateProduct = async (req, res) => {
     if (brand !== undefined) product.brand = brand.trim().slice(0, 100) || null;
     if (model !== undefined) product.model = model.trim().slice(0, 100) || null;
     if (description) product.description = description.trim();
-    if (price !== undefined) product.price = parseFloat(price);
+    if (price !== undefined) product.price = Number(price);
     if (condition) {
       product.condition = condition;
       product.condition_detail = condition === 'other' && condition_detail ? condition_detail.trim().slice(0, 100) : null;
     }
     if (location) product.location = location.trim();
     if (phone_contact !== undefined) product.phone_contact = phone_contact;
+    Object.assign(product, saleMetadata);
 
-    // Nếu người dùng bình thường sửa tin đã được duyệt, chuyển lại trạng thái về pending để duyệt lại
-    if (req.user.role !== 'admin' && product.status === 'approved') {
+    // Mọi lần thành viên sửa nội dung hoặc ảnh đều phải được admin duyệt lại.
+    if (req.user.role !== 'admin') {
       product.status = 'pending';
+      product.rejection_reason = null;
     }
 
     await product.save();
@@ -396,13 +487,22 @@ const updateProduct = async (req, res) => {
       await ProductImage.bulkCreate(newImages);
     }
 
+    const media = await ProductImage.findAll({ where: { product_id: product.id }, order: [['id', 'ASC']] });
+    const cover = media.find(image => image.is_primary && !isProductVideo(image.image_url)) || media.find(image => !isProductVideo(image.image_url));
+    if (cover) {
+      await ProductImage.update({ is_primary: false }, { where: { product_id: product.id } });
+      await ProductImage.update({ is_primary: true }, { where: { id: cover.id } });
+    }
+
     const updatedProduct = await Product.findByPk(product.id, {
       include: [{ model: ProductImage, as: 'images' }, { model: Category, as: 'category' }]
     });
 
     return res.status(200).json({
       success: true,
-      message: 'Cập nhật tin đăng thành công!',
+      message: req.user.role !== 'admin'
+        ? 'Đã gửi cập nhật tin đăng! Tin đang chờ Quản trị viên duyệt và chưa hiển thị công khai.'
+        : 'Cập nhật tin đăng thành công!',
       data: {
         product: updatedProduct
       }
@@ -540,9 +640,16 @@ const updateProductStatus = async (req, res) => {
           message: 'Chỉ Quản trị viên mới có quyền duyệt hoặc từ chối tin đăng.'
         });
       }
+      if (status === 'sold' && !['approved', 'sold'].includes(product.status)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Chỉ có thể đánh dấu đã bán cho tin đã được duyệt và đang công khai.'
+        });
+      }
     }
 
     product.status = status;
+    if (['pending', 'approved'].includes(status)) product.rejection_reason = null;
     await product.save();
 
     return res.status(200).json({
@@ -562,11 +669,50 @@ const updateProductStatus = async (req, res) => {
   }
 };
 
+// Ngừng bán vẫn giữ tin đã duyệt công khai; mở bán lại không sửa nội dung tin.
+const updateProductAvailability = async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const outOfStock = req.body?.is_out_of_stock;
+    if (!Number.isSafeInteger(id) || id < 1 || typeof outOfStock !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'Tình trạng còn hàng không hợp lệ.' });
+    }
+    const { sequelize, Product } = getModels();
+    const product = await sequelize.transaction(
+      sequelize.getDialect() === 'sqlite' ? { type: Transaction.TYPES.IMMEDIATE } : {},
+      async transaction => {
+        const product = await Product.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+        if (!product) throw Object.assign(new Error('Không tìm thấy sản phẩm.'), { status: 404 });
+        if (product.user_id !== req.user.id && req.user.role !== 'admin') {
+          throw Object.assign(new Error('Bạn chỉ được thay đổi tình trạng hàng của tin đăng của mình.'), { status: 403 });
+        }
+        if (product.status !== 'approved' || product.quota_hidden) {
+          throw Object.assign(new Error('Chỉ có thể ngừng bán hoặc mở bán lại tin đã được duyệt và đang công khai.'), { status: 409 });
+        }
+        await product.update({ is_out_of_stock: outOfStock }, { transaction });
+        return product;
+      }
+    );
+    return res.json({
+      success: true,
+      message: outOfStock
+        ? 'Đã chuyển thành Đã hết hàng. Sản phẩm vẫn hiển thị trên trang chủ và không nhận đơn mới.'
+        : 'Đã mở bán lại. Khách hàng có thể đặt hàng sản phẩm.',
+      data: { product }
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('Lỗi cập nhật tình trạng hàng:', error);
+    return res.status(500).json({ success: false, message: 'Không thể cập nhật tình trạng hàng.' });
+  }
+};
+
 module.exports = {
   getProducts,
   getProductById,
   createProduct,
   updateProduct,
   deleteProduct,
-  updateProductStatus
+  updateProductStatus,
+  updateProductAvailability
 };

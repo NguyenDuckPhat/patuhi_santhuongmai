@@ -21,6 +21,8 @@ public/uploads/products/*
 !public/uploads/products/.gitkeep
 public/uploads/avatars/*
 !public/uploads/avatars/.gitkeep
+public/uploads/chats/*
+!public/uploads/chats/.gitkeep
 
 # OS files
 .DS_Store

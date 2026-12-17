@@ -1,14 +1,17 @@
 // Không gian quản trị Patuhi: điều hướng, thống kê và các thao tác quản lý.
 const adminViews = {
   overview: { title: 'Tổng quan', description: 'Một góc nhìn rõ ràng về hoạt động trên sàn của bạn.' },
-  pending: { title: 'Quản lý tin đăng', description: 'Chăm chút nội dung để mỗi tin đăng đều có giá trị.', endpoint: 'products', container: 'admin-products-container', fields: { q: 'admin-search-product', status: 'pending-status-filter', limit: 'pending-limit' } },
-  products: { title: 'Quản lý sản phẩm', description: 'Theo dõi và quản lý tất cả sản phẩm đã được đăng trên sàn.', endpoint: 'products', container: 'admin-all-products-container', fields: { q: 'admin-search-all-product', status: 'all-products-status-filter', limit: 'all-products-limit' } },
+  pending: { title: 'Quản lý tin đăng', description: 'Chăm chút nội dung để mỗi tin đăng đều có giá trị.', endpoint: 'products', container: 'admin-products-container', fields: { q: 'admin-search-product', status: 'pending-status-filter', limit: 'pending-limit', from_date: 'pending-from-date', to_date: 'pending-to-date' } },
+  products: { title: 'Quản lý sản phẩm', description: 'Theo dõi và quản lý tất cả sản phẩm đã được đăng trên sàn.', endpoint: 'products', container: 'admin-all-products-container', fields: { q: 'admin-search-all-product', status: 'all-products-status-filter', limit: 'all-products-limit', from_date: 'products-from-date', to_date: 'products-to-date' } },
   users: { title: 'Quản lý người dùng', description: 'Kết nối và quản lý cộng đồng Patuhi ở một nơi.', endpoint: 'users', container: 'admin-users-container', fields: { q: 'admin-search-user', role: 'admin-filter-role', status: 'admin-filter-status', limit: 'users-limit' } },
   categories: { title: 'Quản lý danh mục', description: 'Tổ chức sản phẩm gọn gàng, giúp mua bán dễ dàng hơn.', fields: { q: 'admin-search-category' } },
   reports: { title: 'Báo cáo vi phạm', description: 'Lắng nghe phản ánh, bảo vệ trải nghiệm của cộng đồng.', endpoint: 'reports', container: 'admin-reports-container', fields: { status: 'admin-filter-report-status', limit: 'reports-limit' } },
-  comments: { title: 'Quản lý bình luận', description: 'Giữ những cuộc trao đổi hữu ích và đánh giá đáng tin cậy.', endpoint: 'comments', container: 'admin-comments-container', fields: { q: 'admin-search-comment', status: 'comment-status-filter', limit: 'comments-limit' } }
+  comments: { title: 'Quản lý bình luận', description: 'Giữ những cuộc trao đổi hữu ích và đánh giá đáng tin cậy.', endpoint: 'comments', container: 'admin-comments-container', fields: { q: 'admin-search-comment', status: 'comment-status-filter', limit: 'comments-limit' } },
+  promotions: { title: 'Dịch vụ & thanh toán', description: 'Theo dõi các giao dịch dịch vụ cũ của người bán.', fields: {} },
+  membership: { title: 'Hội viên & doanh thu', description: 'Cấu hình bảng giá, theo dõi giao dịch và quyền lợi hội viên.', fields: {} },
+  settings: { title: 'Cài đặt', description: 'Quản lý xác minh bảo vệ tài khoản trên Patuhi.', fields: {} }
 };
-const adminState = { tab: 'overview', pages: {}, requests: {}, timers: {}, cache: {}, stats: null, user: null, action: null, violationBanThreshold: null };
+const adminState = { tab: 'overview', pages: {}, requests: {}, timers: {}, cache: {}, stats: null, user: null, action: null, violationBanThreshold: null, statusDateRange: { from_date: '', to_date: '' } };
 const adminNumber = new Intl.NumberFormat('vi-VN');
 const adminStatusInfo = {
   pending: ['Chờ duyệt', 'amber'], approved: ['Đã duyệt', 'green'], rejected: ['Bị từ chối', 'red'],
@@ -108,15 +111,54 @@ function adminError(message, tab) {
 }
 
 function bindAdminEvents() {
+  const editModal = document.getElementById('adminProductEditModal');
+  editModal.addEventListener('hide.bs.modal', event => {
+    if (editModal.dataset.busy === 'true') event.preventDefault();
+  });
+  editModal.addEventListener('hidden.bs.modal', () => {
+    document.getElementById('admin-product-edit-frame').removeAttribute('src');
+    delete editModal.dataset.productId;
+  });
+  window.addEventListener('message', async event => {
+    const frame = document.getElementById('admin-product-edit-frame');
+    if (event.origin !== window.location.origin || event.source !== frame.contentWindow || !editModal.dataset.productId) return;
+    if (event.data?.type === 'admin-product-edit-busy') {
+      editModal.dataset.busy = String(event.data.busy === true);
+      editModal.querySelector('.btn-close').disabled = event.data.busy === true;
+    }
+    if (event.data?.type === 'admin-product-edit-cancel') bootstrap.Modal.getInstance(editModal)?.hide();
+    if (event.data?.type === 'admin-product-edit-saved' && String(event.data.id) === editModal.dataset.productId) {
+      editModal.dataset.busy = 'false';
+      editModal.querySelector('.btn-close').disabled = false;
+      bootstrap.Modal.getInstance(editModal)?.hide();
+      adminToast('Đã cập nhật sản phẩm thành công.');
+      await Promise.all([loadActiveAdminView(), loadDashboardStats()]);
+    }
+  });
+  document.getElementById('admin-recaptcha-form').addEventListener('submit', saveAdminRecaptcha);
   document.addEventListener('click', handleAdminClick);
   document.addEventListener('error', (event) => {
     if (event.target.matches?.('img[data-admin-image]')) event.target.remove();
   }, true);
   document.getElementById('admin-logout').addEventListener('click', () => PatuhiApp.logout());
   document.getElementById('admin-refresh').addEventListener('click', refreshAdmin);
+  document.getElementById('product-status-date-form').addEventListener('submit', applyProductStatusDates);
+  document.getElementById('product-status-reset').addEventListener('click', resetProductStatusDates);
+  ['product-status-from-date', 'product-status-to-date'].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => {
+      ['product-status-from-date', 'product-status-to-date'].forEach(fieldId => document.getElementById(fieldId).setCustomValidity(''));
+      document.getElementById('product-status-date-error').hidden = true;
+    });
+  });
   document.getElementById('admin-add-category').addEventListener('click', () => openCategoryModal());
   document.getElementById('category-form').addEventListener('submit', handleSaveCategory);
   document.getElementById('admin-action-form').addEventListener('submit', submitAdminAction);
+  document.getElementById('promotion-status-filter').addEventListener('change', loadAdminPromotions);
+  document.getElementById('refresh-promotions').addEventListener('click', loadAdminPromotions);
+  document.getElementById('refresh-membership').addEventListener('click', loadAdminMembership);
+  document.getElementById('admin-payment-status').addEventListener('change', loadAdminMembership);
+  document.getElementById('admin-membership-plans').addEventListener('click', handleAdminMembershipClick);
+  document.getElementById('admin-membership-services').addEventListener('click', handleAdminMembershipClick);
   document.getElementById('cat-name').addEventListener('input', () => {
     document.getElementById('cat-name').setCustomValidity('');
     updateCategoryPreview();
@@ -154,6 +196,11 @@ function applyAdminUrl() {
   const tab = params.get('tab');
   adminState.tab = Object.hasOwn(adminViews, tab) ? tab : 'overview';
   adminState.pages[adminState.tab] = Math.max(1, parseInt(params.get('page'), 10) || 1);
+  if (['overview', 'pending', 'products'].includes(adminState.tab)) {
+    adminState.statusDateRange = { from_date: params.get('from_date') || '', to_date: params.get('to_date') || '' };
+    document.getElementById('product-status-from-date').value = adminState.statusDateRange.from_date;
+    document.getElementById('product-status-to-date').value = adminState.statusDateRange.to_date;
+  }
   Object.entries(adminViews[adminState.tab].fields || {}).forEach(([key, id]) => {
     const field = document.getElementById(id);
     const value = params.get(key);
@@ -165,7 +212,7 @@ function applyAdminUrl() {
 
 function syncAdminUrl(replace = false) {
   const url = new URL(window.location.href);
-  ['tab', 'q', 'status', 'role', 'page', 'limit'].forEach((key) => url.searchParams.delete(key));
+  ['tab', 'q', 'status', 'role', 'page', 'limit', 'from_date', 'to_date'].forEach((key) => url.searchParams.delete(key));
   if (adminState.tab !== 'overview') {
     url.searchParams.set('tab', adminState.tab);
     Object.entries(adminViews[adminState.tab].fields).forEach(([key, id]) => {
@@ -173,6 +220,10 @@ function syncAdminUrl(replace = false) {
       if (value && !(key === 'limit' && value === '10')) url.searchParams.set(key, value);
     });
     if (adminState.pages[adminState.tab] > 1) url.searchParams.set('page', adminState.pages[adminState.tab]);
+  } else {
+    Object.entries(adminState.statusDateRange).forEach(([key, value]) => {
+      if (value) url.searchParams.set(key, value);
+    });
   }
   if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState']({}, '', url);
 }
@@ -201,9 +252,144 @@ function switchAdminTab(tab, updateUrl = true) {
 }
 
 function loadActiveAdminView() {
-  if (adminState.tab === 'overview') return loadOverviewProducts();
+  if (adminState.tab === 'settings') return loadAdminRecaptcha();
+  if (adminState.tab === 'overview') return Promise.all([loadOverviewProducts(), loadProductStatusStats()]);
   if (adminState.tab === 'categories') return loadAdminCategories();
+  if (adminState.tab === 'promotions') return loadAdminPromotions();
+  if (adminState.tab === 'membership') return loadAdminMembership();
   return loadAdminList(adminState.tab);
+}
+
+function renderAdminRecaptcha(data) {
+  document.getElementById('admin-recaptcha-enabled').checked = data.enabled;
+  document.getElementById('admin-recaptcha-status').textContent = data.configured
+    ? `Đã cấu hình khóa Google. reCAPTCHA đang ${data.enabled ? 'bật' : 'tắt'}.`
+    : 'Chưa cấu hình đủ khóa Google. Cần thêm Site Key và Secret Key trước khi bật reCAPTCHA.';
+}
+
+async function loadAdminRecaptcha() {
+  const toggle = document.getElementById('admin-recaptcha-enabled');
+  const button = document.getElementById('admin-recaptcha-save');
+  if (document.getElementById('admin-recaptcha-form').dataset.busy === 'true') return;
+  toggle.disabled = button.disabled = true;
+  try {
+    const { data } = await adminRequest('/api/admin/settings/recaptcha', { cache: 'no-store' });
+    renderAdminRecaptcha(data);
+    toggle.disabled = button.disabled = false;
+  } catch (error) {
+    document.getElementById('admin-recaptcha-status').textContent = error.message;
+  }
+}
+
+async function saveAdminRecaptcha(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (form.dataset.busy === 'true') return;
+  const toggle = document.getElementById('admin-recaptcha-enabled');
+  const button = document.getElementById('admin-recaptcha-save');
+  form.dataset.busy = 'true';
+  toggle.disabled = button.disabled = true;
+  button.textContent = 'Đang lưu...';
+  try {
+    const result = await adminRequest('/api/admin/settings/recaptcha', {
+      method: 'PATCH', body: JSON.stringify({ enabled: toggle.checked })
+    });
+    renderAdminRecaptcha(result.data);
+    adminToast(result.message);
+  } catch (error) {
+    document.getElementById('admin-recaptcha-status').textContent = error.message;
+    adminToast(error.message, 'danger');
+  } finally {
+    form.dataset.busy = 'false';
+    toggle.disabled = button.disabled = false;
+    button.textContent = 'Lưu cài đặt';
+  }
+}
+
+function handleAdminMembershipClick(event) {
+  const button = event.target.closest('[data-save-plan], [data-save-service]');
+  if (!button) return;
+  if (button.dataset.savePlan) return saveAdminMembershipPlan(button);
+  if (button.dataset.saveService) return saveAdminMembershipService(button);
+}
+
+async function loadAdminMembership() {
+  const plansNode = document.getElementById('admin-membership-plans');
+  const servicesNode = document.getElementById('admin-membership-services');
+  for (const node of [plansNode, servicesNode, document.getElementById('admin-membership-payments'), document.getElementById('admin-active-subscriptions'), document.getElementById('admin-membership-usage')]) node.innerHTML = adminLoading('Đang tải...');
+  try {
+    const status = document.getElementById('admin-payment-status').value;
+    const [plansResponse, servicesResponse, overviewResponse, paymentsResponse, usageResponse] = await Promise.all([
+      adminRequest('/api/admin/membership/plans'), adminRequest('/api/admin/membership/services'),
+      adminRequest('/api/admin/membership/overview'), adminRequest(`/api/admin/payments?status=${encodeURIComponent(status)}`), adminRequest('/api/admin/quota-usage')
+    ]);
+    const plans = plansResponse.data.plans || [];
+    const services = servicesResponse.data.services || [];
+    const overview = overviewResponse.data;
+    document.getElementById('membership-revenue-total').textContent = PatuhiApp.formatPrice(overview.revenue_total);
+    document.getElementById('membership-pro-count').textContent = adminNumber.format(overview.membership_counts.pro || 0);
+    document.getElementById('membership-vip-count').textContent = adminNumber.format(overview.membership_counts.vip || 0);
+    plansNode.innerHTML = `<table class="table table-sm align-middle"><thead><tr><th>Gói</th><th>Giá</th><th>Chu kỳ</th><th>Lượt đăng</th><th>Tin hoạt động</th><th>Đẩy</th><th>VIP</th><th>VIP/ngày</th><th>Mở bán</th><th></th></tr></thead><tbody>${plans.map(plan => `<tr data-admin-plan="${Number(plan.id)}"><th>${escapeAdminHtml(plan.name)} <small class="text-muted">${escapeAdminHtml(plan.code)}</small></th><td><input class="form-control form-control-sm" type="number" min="0" step="1000" data-plan-field="price" value="${Number(plan.price)}" aria-label="Giá ${escapeAdminHtml(plan.name)}"></td><td><input class="form-control form-control-sm" type="number" min="1" data-plan-field="cycle_days" value="${Number(plan.cycle_days)}" aria-label="Chu kỳ ${escapeAdminHtml(plan.name)}"></td><td><input class="form-control form-control-sm" type="number" min="0" data-plan-field="listing_quota" value="${Number(plan.listing_quota)}" aria-label="Lượt đăng ${escapeAdminHtml(plan.name)}"></td><td><input class="form-control form-control-sm" type="number" min="0" data-plan-field="active_listing_limit" value="${Number(plan.active_listing_limit)}" aria-label="Tin hoạt động ${escapeAdminHtml(plan.name)}"></td><td><input class="form-control form-control-sm" type="number" min="0" data-plan-field="boost_quota" value="${Number(plan.boost_quota)}" aria-label="Lượt đẩy ${escapeAdminHtml(plan.name)}"></td><td><input class="form-control form-control-sm" type="number" min="0" data-plan-field="vip_quota" value="${Number(plan.vip_quota)}" aria-label="Lượt VIP ${escapeAdminHtml(plan.name)}"></td><td><input class="form-control form-control-sm" type="number" min="0" data-plan-field="vip_days" value="${Number(plan.vip_days)}" aria-label="Ngày VIP ${escapeAdminHtml(plan.name)}"></td><td><input type="checkbox" class="form-check-input" data-plan-field="is_enabled" ${plan.is_enabled ? 'checked' : ''} aria-label="Bật gói ${escapeAdminHtml(plan.name)}"></td><td><button class="btn admin-btn-primary btn-sm" type="button" data-save-plan="${Number(plan.id)}">Lưu</button></td></tr>`).join('')}</tbody></table>`;
+    servicesNode.innerHTML = `<table class="table table-sm align-middle"><thead><tr><th>Dịch vụ</th><th>Loại</th><th>Giá</th><th>Số lượt</th><th>Thời hạn ngày</th><th>Mở bán</th><th></th></tr></thead><tbody>${services.map(service => `<tr data-admin-service="${Number(service.id)}"><th>${escapeAdminHtml(service.name)} <small class="text-muted">${escapeAdminHtml(service.code)}</small></th><td>${escapeAdminHtml(service.service_type)}</td><td><input class="form-control form-control-sm" type="number" min="0" step="1000" data-service-field="price" value="${Number(service.price)}"></td><td><input class="form-control form-control-sm" type="number" min="1" data-service-field="quantity" value="${Number(service.quantity)}"></td><td><input class="form-control form-control-sm" type="number" min="0" data-service-field="duration_days" value="${Number(service.duration_days)}"></td><td><input type="checkbox" class="form-check-input" data-service-field="is_enabled" ${service.is_enabled ? 'checked' : ''} aria-label="Bật ${escapeAdminHtml(service.name)}"></td><td><button class="btn admin-btn-primary btn-sm" type="button" data-save-service="${Number(service.id)}">Lưu</button></td></tr>`).join('')}</tbody></table>`;
+    const orders = paymentsResponse.data.orders || [];
+    document.getElementById('admin-membership-payments').innerHTML = adminTable(['Mã đơn', 'Người mua', 'Gói/dịch vụ', 'Số tiền', 'Trạng thái', 'Ngày tạo'], orders.map(order => `<tr><td class="payment-reference">${escapeAdminHtml(order.reference)}</td><td>${escapeAdminHtml(order.user?.full_name || order.user?.username || 'Tài khoản đã gỡ')}<span class="admin-cell-subtitle">#${Number(order.user_id)}</span></td><td>${escapeAdminHtml(order.metadata?.name || order.item_code)}</td><td>${escapeAdminHtml(PatuhiApp.formatPrice(order.amount))}</td><td>${adminBadge(order.status)}</td><td>${adminDate(order.created_at || order.createdAt)}</td></tr>`));
+    const subscriptions = overview.active_subscriptions || [];
+    document.getElementById('admin-active-subscriptions').innerHTML = adminTable(['Hội viên', 'Tài khoản', 'Bắt đầu', 'Hết hạn', 'Trạng thái'], subscriptions.map(subscription => `<tr><td>${escapeAdminHtml(subscription.plan?.name || subscription.plan?.code || '—')}</td><td>${escapeAdminHtml(subscription.user?.full_name || subscription.user?.username || '—')}<span class="admin-cell-subtitle">${escapeAdminHtml(subscription.user?.email || '')}</span></td><td>${adminDate(subscription.starts_at)}</td><td>${adminDate(subscription.ends_at)}</td><td>${adminBadge('approved')}</td></tr>`));
+    const usage = usageResponse.data.usage || [];
+    document.getElementById('admin-membership-usage').innerHTML = adminTable(['Người dùng', 'Quyền lợi', 'Tin đăng', 'Số lượng', 'Thời gian'], usage.map(row => `<tr><td>${escapeAdminHtml(row.user?.full_name || row.user?.username || `#${row.user_id}`)}</td><td>${escapeAdminHtml(row.action.replaceAll('_', ' '))}</td><td>${escapeAdminHtml(row.product?.title || '—')}</td><td>${Number(row.quantity)}</td><td>${adminDate(row.created_at || row.createdAt)}</td></tr>`));
+  } catch (error) {
+    for (const node of [plansNode, servicesNode, document.getElementById('admin-membership-payments'), document.getElementById('admin-active-subscriptions'), document.getElementById('admin-membership-usage')]) node.innerHTML = adminEmpty('Chưa thể tải dữ liệu', error.message, 'bi-wifi-off');
+  }
+}
+
+async function saveAdminMembershipPlan(button) {
+  const row = button.closest('[data-admin-plan]'); const body = {};
+  row.querySelectorAll('[data-plan-field]').forEach(input => { body[input.dataset.planField] = input.type === 'checkbox' ? input.checked : Number(input.value); });
+  button.disabled = true;
+  try { const json = await adminRequest(`/api/admin/membership/plans/${button.dataset.savePlan}`, { method: 'PATCH', body: JSON.stringify(body) }); adminToast(json.message); await loadAdminMembership(); }
+  catch (error) { adminToast(error.message, 'danger'); }
+  finally { button.disabled = false; }
+}
+
+async function saveAdminMembershipService(button) {
+  const row = button.closest('[data-admin-service]'); const body = {};
+  row.querySelectorAll('[data-service-field]').forEach(input => { body[input.dataset.serviceField] = input.type === 'checkbox' ? input.checked : Number(input.value); });
+  button.disabled = true;
+  try { const json = await adminRequest(`/api/admin/membership/services/${button.dataset.saveService}`, { method: 'PATCH', body: JSON.stringify(body) }); adminToast(json.message); await loadAdminMembership(); }
+  catch (error) { adminToast(error.message, 'danger'); }
+  finally { button.disabled = false; }
+}
+
+async function loadAdminPromotions() {
+  const container = document.getElementById('admin-promotions-container');
+  if (!container) return;
+  container.innerHTML = adminLoading('Đang tải yêu cầu dịch vụ...');
+  try {
+    const status = document.getElementById('promotion-status-filter').value;
+    const json = await adminRequest(`/api/admin/promotions?status=${encodeURIComponent(status)}`);
+    const purchases = json.data.purchases || [];
+    adminState.cache.promotions = purchases;
+    document.getElementById('promotions-result-count').textContent = adminNumber.format(purchases.length);
+    container.innerHTML = purchases.length ? renderAdminPromotions(purchases) : adminEmpty('Chưa có yêu cầu dịch vụ', 'Các yêu cầu quảng bá và gói người bán sẽ hiển thị tại đây.', 'bi-stars', '', true);
+  } catch (error) { container.innerHTML = adminEmpty('Chưa thể tải yêu cầu', error.message, 'bi-wifi-off', '<button class="btn admin-btn-secondary" data-retry-tab="promotions"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Thử lại</button>'); }
+}
+
+function renderAdminPromotions(purchases) {
+  const names = { bump_listing: 'Đẩy tin lên đầu', featured_listing: 'Tin nổi bật', vip_listing: 'Tin VIP', seller_pro: 'Người bán PRO', professional_store: 'Gian hàng chuyên nghiệp', banner_ad: 'Banner quảng cáo' };
+  return adminTable(['Dịch vụ / Nội dung', 'Người gửi', 'Giá trị', 'Trạng thái', 'Thời gian', 'Thao tác'], purchases.map((purchase) => {
+    const id = Number(purchase.id);
+    const buyer = purchase.buyer || {};
+    const content = purchase.product?.id
+      ? `<a class="admin-cell-title" href="/product/${Number(purchase.product.id)}" target="_blank" rel="noopener">${escapeAdminHtml(purchase.product.title)}</a>`
+      : purchase.service_code === 'banner_ad'
+        ? `<span class="admin-cell-title">${escapeAdminHtml(purchase.campaign_title || 'Banner')}</span><a class="admin-cell-subtitle" href="${adminSafeImage(purchase.campaign_image_url)}" target="_blank" rel="noopener">Xem ảnh banner</a>`
+        : '<span class="admin-cell-subtitle">Gói tài khoản</span>';
+    const [statusLabel, tone] = ({ pending: ['Chờ thanh toán', 'amber'], approved: ['Đã kích hoạt', 'green'], rejected: ['Đã từ chối', 'red'] })[purchase.status] || ['Không rõ', ''];
+    const actions = purchase.status === 'pending'
+      ? `<button class="btn admin-btn-success" data-action="approve-promotion" data-id="${id}"><i class="bi bi-check-lg" aria-hidden="true"></i>Xác nhận đã thu</button><button class="btn admin-btn-reject" data-action="reject-promotion" data-id="${id}"><i class="bi bi-x-lg" aria-hidden="true"></i>Từ chối</button>`
+      : `<span class="admin-cell-subtitle">${escapeAdminHtml(purchase.admin_note || (purchase.ends_at ? `Hết hạn ${new Date(purchase.ends_at).toLocaleDateString('vi-VN')}` : ''))}</span>`;
+    return `<tr><td><span class="admin-cell-title">${escapeAdminHtml(names[purchase.service_code] || purchase.service_code)}</span><span class="admin-cell-subtitle">${content}</span><span class="admin-cell-subtitle">Mã ${escapeAdminHtml(purchase.reference)} · ${Number(purchase.duration_units)} đơn vị</span></td><td><span class="admin-cell-title">${escapeAdminHtml(buyer.full_name || buyer.username || 'Người dùng')}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(buyer.username || '—')} · ${escapeAdminHtml(buyer.phone || buyer.email || '')}</span></td><td><span class="admin-cell-price">${escapeAdminHtml(PatuhiApp.formatPrice(purchase.amount))}</span></td><td><span class="admin-status ${tone}">${statusLabel}</span></td><td>${adminDate(purchase.created_at || purchase.createdAt)}</td><td><div class="admin-row-actions">${actions}</div></td></tr>`;
+  }));
 }
 
 async function refreshAdmin() {
@@ -248,7 +434,7 @@ async function loadDashboardStats() {
     feedback.classList.remove('d-none');
     document.getElementById('admin-last-updated').textContent = 'Chưa cập nhật được thống kê';
     if (!adminState.stats) {
-      ['admin-priority-list', 'admin-category-chart', 'admin-status-chart'].forEach((id) => {
+      ['admin-priority-list', 'admin-category-chart'].forEach((id) => {
         document.getElementById(id).innerHTML = adminEmpty('Chưa có dữ liệu thống kê', 'Bấm “Thử lại” để kết nối lại dữ liệu.', 'bi-bar-chart', '', true);
       });
     }
@@ -269,8 +455,81 @@ function renderAdminCharts() {
   document.getElementById('admin-category-chart').innerHTML = categories.length
     ? categories.map((category) => `<div class="admin-chart-row"><div class="admin-chart-label"><span>${escapeAdminHtml(category.name)}</span><strong>${adminNumber.format(category.count)} tin</strong></div><div class="admin-chart-track" role="meter" aria-label="${escapeAdminHtml(category.name)}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${Number(category.count) || 0}"><span style="width:${Math.max(0, Number(category.count) / max * 100)}%"></span></div></div>`).join('')
     : adminEmpty('Chưa có danh mục', 'Thêm danh mục để bắt đầu tổ chức sản phẩm.', 'bi-collection', '<button class="admin-text-button" data-admin-tab="categories">Quản lý danh mục <i class="bi bi-arrow-right"></i></button>', true);
+}
 
-  const hidden = Math.max(0, products.total - products.approved - products.pending - products.sold - products.rejected);
+function applyProductStatusDates(event) {
+  event.preventDefault();
+  const from = document.getElementById('product-status-from-date');
+  const to = document.getElementById('product-status-to-date');
+  const feedback = document.getElementById('product-status-date-error');
+  from.setCustomValidity('');
+  to.setCustomValidity('');
+  let invalid = !from.checkValidity() ? from : !to.checkValidity() ? to : null;
+  let message = invalid ? 'Vui lòng nhập ngày, tháng, năm hợp lệ.' : '';
+  if (!invalid && from.value && to.value && from.value > to.value) {
+    invalid = to;
+    message = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.';
+  }
+  feedback.textContent = message;
+  feedback.hidden = !message;
+  if (invalid) {
+    invalid.setCustomValidity(message);
+    invalid.reportValidity();
+    return;
+  }
+  adminState.statusDateRange = { from_date: from.value, to_date: to.value };
+  syncAdminUrl(true);
+  return loadProductStatusStats();
+}
+
+function resetProductStatusDates() {
+  ['product-status-from-date', 'product-status-to-date'].forEach(id => {
+    const field = document.getElementById(id);
+    field.value = '';
+    field.setCustomValidity('');
+  });
+  document.getElementById('product-status-date-error').hidden = true;
+  adminState.statusDateRange = { from_date: '', to_date: '' };
+  syncAdminUrl(true);
+  return loadProductStatusStats();
+}
+
+async function loadProductStatusStats() {
+  adminState.requests.productStatus?.abort();
+  const controller = new AbortController();
+  adminState.requests.productStatus = controller;
+  const range = { ...adminState.statusDateRange };
+  const params = new URLSearchParams();
+  Object.entries(range).forEach(([key, value]) => { if (value) params.set(key, value); });
+  const chart = document.getElementById('admin-status-chart');
+  const button = document.getElementById('product-status-apply');
+  chart.setAttribute('aria-busy', 'true');
+  chart.innerHTML = adminLoading('Đang tổng hợp tin đăng...');
+  document.getElementById('product-status-range').textContent = 'Đang tải dữ liệu...';
+  button.disabled = true;
+  try {
+    const json = await adminRequest(`/api/admin/dashboard/product-status?${params}`, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    renderProductStatusChart(json.data.products, range);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    chart.innerHTML = adminEmpty('Chưa thể tải thống kê', error.message, 'bi-wifi-off', '<button class="btn admin-btn-secondary" data-retry-tab="product-status">Thử lại</button>', true);
+    document.getElementById('product-status-range').textContent = 'Chưa tải được dữ liệu trong khoảng ngày đã chọn.';
+  } finally {
+    if (adminState.requests.productStatus === controller) {
+      chart.setAttribute('aria-busy', 'false');
+      button.disabled = false;
+    }
+  }
+}
+
+function renderProductStatusChart(products, range) {
+  const formatDate = value => value.split('-').reverse().join('/');
+  const label = range.from_date && range.to_date ? `Từ ${formatDate(range.from_date)} đến ${formatDate(range.to_date)}`
+    : range.from_date ? `Từ ${formatDate(range.from_date)} trở đi`
+      : range.to_date ? `Đến hết ${formatDate(range.to_date)}` : 'Toàn bộ thời gian';
+  document.getElementById('product-status-range').textContent = `${label} · ${adminNumber.format(products.total)} tin đăng`;
+  const hidden = products.hidden ?? Math.max(0, products.total - products.approved - products.pending - products.sold - products.rejected);
   const segments = [
     { status: 'approved', label: 'Đã duyệt', count: products.approved, color: '#93b4a2' },
     { status: 'pending', label: 'Chờ duyệt', count: products.pending, color: '#e8b76c' },
@@ -284,7 +543,7 @@ function renderAdminCharts() {
     position += Number(segment.count) / Math.max(1, Number(products.total)) * 100;
     return `${segment.color} ${start}% ${position}%`;
   }).join(',');
-  document.getElementById('admin-status-chart').innerHTML = `<div class="admin-donut" role="img" aria-label="Tổng cộng ${Number(products.total)} tin đăng. Chi tiết theo trạng thái ở bên cạnh." style="background:${products.total ? `conic-gradient(${gradient})` : '#f0f2f6'}"><div class="admin-donut-label"><strong>${adminNumber.format(products.total)}</strong><span>Tổng tin đăng</span></div></div><div class="admin-chart-legend">${segments.map((segment) => `<button class="admin-legend-item" data-admin-tab="pending" data-status="${segment.status}"><span style="background:${segment.color}"></span><span>${segment.label}</span><strong>${adminNumber.format(segment.count)}</strong></button>`).join('')}</div>`;
+  document.getElementById('admin-status-chart').innerHTML = `<div class="admin-donut" role="img" aria-label="Tổng cộng ${Number(products.total)} tin đăng. Chi tiết theo trạng thái ở bên cạnh." style="background:${products.total ? `conic-gradient(${gradient})` : '#f0f2f6'}"><div class="admin-donut-label"><strong>${adminNumber.format(products.total)}</strong><span>Tổng tin đăng</span></div></div><div class="admin-chart-legend">${segments.map((segment) => `<button class="admin-legend-item" data-admin-tab="pending" data-status="${segment.status}" data-from-date="${escapeAdminHtml(range.from_date)}" data-to-date="${escapeAdminHtml(range.to_date)}"><span style="background:${segment.color}"></span><span>${segment.label}</span><strong>${adminNumber.format(segment.count)}</strong></button>`).join('')}</div>`;
 }
 
 async function loadOverviewProducts() {
@@ -430,7 +689,8 @@ function renderAdminComments(comments) {
     const id = Number(comment.id);
     const product = comment.product || {};
     const user = comment.user || {};
-    return `<tr><td><div class="admin-cell-product">${adminThumbnail(product)}<div class="admin-cell-copy">${product.id ? `<a href="/product/${Number(product.id)}" target="_blank" rel="noopener" class="admin-cell-title">${escapeAdminHtml(product.title)}</a>` : '<span class="admin-cell-title">Tin đăng đã được gỡ</span>'}<span class="admin-cell-subtitle">Bình luận #${id}</span></div></div></td><td><div class="admin-cell-user">${adminAvatar(user)}<div><span class="admin-cell-title">${escapeAdminHtml(user.full_name || user.username || 'Người dùng')}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(user.username || '—')}</span></div></div></td><td class="admin-comment-content"><span class="admin-cell-note">${escapeAdminHtml(comment.content)}</span>${comment.rating ? `<span class="admin-rating"><i class="bi bi-star-fill" aria-hidden="true"></i>${Number(comment.rating)}/5</span>` : ''}</td><td>${adminBadge(comment.status)}</td><td>${adminDate(comment.created_at || comment.createdAt)}</td><td><div class="admin-row-actions"><button class="admin-icon-button" data-action="detail-comment" data-id="${id}" title="Xem chi tiết" aria-label="Xem chi tiết bình luận"><i class="bi bi-eye" aria-hidden="true"></i></button>${comment.status !== 'APPROVED' ? `<button class="btn admin-btn-success" data-action="approve-comment" data-id="${id}" title="Duyệt bình luận" aria-label="Duyệt bình luận"><i class="bi bi-check-lg" aria-hidden="true"></i></button>` : ''}${comment.status !== 'REJECTED' ? `<button class="btn admin-btn-reject" data-action="reject-comment" data-id="${id}" title="Từ chối bình luận" aria-label="Từ chối bình luận"><i class="bi bi-x-lg" aria-hidden="true"></i></button>` : ''}<button class="admin-icon-button danger" data-action="delete-comment" data-id="${id}" title="Xóa bình luận" aria-label="Xóa bình luận"><i class="bi bi-trash3" aria-hidden="true"></i></button></div></td></tr>`;
+    const parentContext = comment.parent_id ? `<span class="admin-cell-subtitle">Trả lời bình luận #${Number(comment.parent_id)}</span><span class="admin-cell-note">${escapeAdminHtml(comment.parent?.content || 'Bình luận gốc không còn tồn tại.')}</span>` : '';
+    return `<tr><td><div class="admin-cell-product">${adminThumbnail(product)}<div class="admin-cell-copy">${product.id ? `<a href="/product/${Number(product.id)}#product-comments" target="_blank" rel="noopener" class="admin-cell-title">${escapeAdminHtml(product.title)}</a>` : '<span class="admin-cell-title">Tin đăng đã được gỡ</span>'}<span class="admin-cell-subtitle">${comment.parent_id ? 'Câu trả lời' : 'Bình luận'} #${id}</span></div></div></td><td><div class="admin-cell-user">${adminAvatar(user)}<div><span class="admin-cell-title">${escapeAdminHtml(user.full_name || user.username || 'Người dùng')}</span><span class="admin-cell-subtitle">@${escapeAdminHtml(user.username || '—')}</span></div></div></td><td class="admin-comment-content">${parentContext}<span class="admin-cell-note">${escapeAdminHtml(comment.content)}</span>${comment.rating ? `<span class="admin-rating"><i class="bi bi-star-fill" aria-hidden="true"></i>${Number(comment.rating)}/5</span>` : ''}</td><td>${adminBadge(comment.status)}</td><td>${adminDate(comment.created_at || comment.createdAt)}</td><td><div class="admin-row-actions"><button class="admin-icon-button" data-action="detail-comment" data-id="${id}" title="Xem chi tiết" aria-label="Xem chi tiết bình luận"><i class="bi bi-eye" aria-hidden="true"></i></button>${comment.status !== 'APPROVED' ? `<button class="btn admin-btn-success" data-action="approve-comment" data-id="${id}" title="Duyệt bình luận" aria-label="Duyệt bình luận"><i class="bi bi-check-lg" aria-hidden="true"></i></button>` : ''}${comment.status !== 'REJECTED' ? `<button class="btn admin-btn-reject" data-action="reject-comment" data-id="${id}" title="Từ chối bình luận" aria-label="Từ chối bình luận"><i class="bi bi-x-lg" aria-hidden="true"></i></button>` : ''}<button class="admin-icon-button danger" data-action="delete-comment" data-id="${id}" title="Xóa bình luận" aria-label="Xóa bình luận"><i class="bi bi-trash3" aria-hidden="true"></i></button></div></td></tr>`;
   }), 'admin-comments-table');
 }
 
@@ -627,7 +887,8 @@ async function quickAdminAction(button, url, body) {
 function openCommentDetailModal(comment) {
   const user = comment.user || {};
   const product = comment.product || {};
-  document.getElementById('comment-detail-body').innerHTML = `<div class="admin-detail-user">${adminAvatar(user, true)}<div><strong>${escapeAdminHtml(user.full_name || user.username || 'Người dùng')}</strong><small>@${escapeAdminHtml(user.username || '—')}</small></div></div><dl class="admin-detail-meta"><div><dt>Thời gian gửi</dt><dd>${adminDate(comment.created_at || comment.createdAt)}</dd></div><div><dt>Trạng thái</dt><dd>${adminBadge(comment.status)}</dd></div><div><dt>Đánh giá</dt><dd>${comment.rating ? `<span class="admin-rating"><i class="bi bi-star-fill" aria-hidden="true"></i>${Number(comment.rating)}/5 sao</span>` : 'Không có đánh giá sao'}</dd></div><div><dt>Mã bình luận</dt><dd>#${Number(comment.id)}</dd></div></dl>${product.id ? `<a class="admin-detail-product" href="/product/${Number(product.id)}" target="_blank" rel="noopener"><small>Sản phẩm được bình luận</small><strong>${escapeAdminHtml(product.title)} <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></strong></a>` : '<p class="admin-cell-subtitle">Tin đăng đã được gỡ khỏi hệ thống.</p>'}<span class="form-label">Nội dung bình luận</span><div class="admin-detail-content">${escapeAdminHtml(comment.content)}</div>`;
+  const parentContext = comment.parent_id ? `<span class="form-label">Trả lời bình luận #${Number(comment.parent_id)}</span><div class="admin-detail-content">${escapeAdminHtml(comment.parent?.content || 'Bình luận gốc không còn tồn tại.')}</div>` : '';
+  document.getElementById('comment-detail-body').innerHTML = `<div class="admin-detail-user">${adminAvatar(user, true)}<div><strong>${escapeAdminHtml(user.full_name || user.username || 'Người dùng')}</strong><small>@${escapeAdminHtml(user.username || '—')}</small></div></div><dl class="admin-detail-meta"><div><dt>Thời gian gửi</dt><dd>${adminDate(comment.created_at || comment.createdAt)}</dd></div><div><dt>Trạng thái</dt><dd>${adminBadge(comment.status)}</dd></div><div><dt>Đánh giá</dt><dd>${comment.rating ? `<span class="admin-rating"><i class="bi bi-star-fill" aria-hidden="true"></i>${Number(comment.rating)}/5 sao</span>` : 'Không có đánh giá sao'}</dd></div><div><dt>Mã bình luận</dt><dd>#${Number(comment.id)}</dd></div></dl>${product.id ? `<a class="admin-detail-product" href="/product/${Number(product.id)}#product-comments" target="_blank" rel="noopener"><small>Sản phẩm được bình luận</small><strong>${escapeAdminHtml(product.title)} <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></strong></a>` : '<p class="admin-cell-subtitle">Tin đăng đã được gỡ khỏi hệ thống.</p>'}${parentContext}<span class="form-label">Nội dung ${comment.parent_id ? 'trả lời' : 'bình luận'}</span><div class="admin-detail-content">${escapeAdminHtml(comment.content)}</div>`;
   bootstrap.Modal.getOrCreateInstance(document.getElementById('commentDetailModal')).show();
 }
 
@@ -643,6 +904,20 @@ function resetAdminFilters(tab) {
 }
 
 function handleAdminClick(event) {
+  const editLink = event.target.closest('a[href^="/post?edit="]');
+  if (editLink) {
+    event.preventDefault();
+    const id = new URL(editLink.href).searchParams.get('edit');
+    if (!/^\d+$/.test(id || '')) return;
+    const modal = document.getElementById('adminProductEditModal');
+    modal.dataset.productId = id;
+    modal.dataset.busy = 'false';
+    modal.querySelector('.btn-close').disabled = false;
+    document.getElementById('admin-product-edit-title').textContent = `Sửa sản phẩm #${id}`;
+    document.getElementById('admin-product-edit-frame').src = `/post?edit=${id}&admin_popup=1`;
+    bootstrap.Modal.getOrCreateInstance(modal).show(editLink);
+    return;
+  }
   const target = event.target.closest('button');
   if (!target) {
     const row = event.target.closest('tr[data-user-id]');
@@ -656,6 +931,10 @@ function handleAdminClick(event) {
       const fields = adminViews[tab].fields;
       document.getElementById(fields.status).value = target.dataset.status;
       if (fields.q) document.getElementById(fields.q).value = '';
+      if (target.dataset.fromDate !== undefined) {
+        document.getElementById(fields.from_date).value = target.dataset.fromDate;
+        document.getElementById(fields.to_date).value = target.dataset.toDate;
+      }
       adminState.pages[tab] = 1;
     }
     switchAdminTab(tab);
@@ -663,8 +942,11 @@ function handleAdminClick(event) {
   }
   if (target.dataset.retryTab) {
     if (target.dataset.retryTab === 'stats') loadDashboardStats();
+    else if (target.dataset.retryTab === 'product-status') loadProductStatusStats();
     else if (target.dataset.retryTab === 'overview') loadOverviewProducts();
     else if (target.dataset.retryTab === 'categories') loadAdminCategories();
+    else if (target.dataset.retryTab === 'promotions') loadAdminPromotions();
+    else if (target.dataset.retryTab === 'membership') loadAdminMembership();
     else loadAdminList(target.dataset.retryTab);
     return;
   }
@@ -680,6 +962,19 @@ function handleAdminClick(event) {
   const action = target.dataset.action;
   const id = Number(target.dataset.id);
   if (!action || !id) return;
+  if (action === 'approve-promotion' || action === 'reject-promotion') {
+    const purchase = (adminState.cache.promotions || []).find(item => Number(item.id) === id);
+    if (!purchase) return;
+    const approving = action === 'approve-promotion';
+    return openAdminAction({
+      title: approving ? 'Xác nhận thanh toán dịch vụ' : 'Từ chối yêu cầu dịch vụ',
+      description: `${purchase.reference} · ${PatuhiApp.formatPrice(purchase.amount)}\n${approving ? 'Chỉ tiếp tục sau khi đã đối soát khoản thanh toán.' : 'Nhập lý do để người gửi có thông tin.'}`,
+      label: approving ? 'Đã nhận thanh toán' : 'Từ chối yêu cầu',
+      danger: !approving,
+      note: approving ? null : { required: true, label: 'Lý do từ chối *', maxLength: 500 },
+      submit: ({ note }) => adminRequest(`/api/admin/promotions/${id}/review`, { method: 'PATCH', body: JSON.stringify({ action: approving ? 'approve' : 'reject', admin_note: note }) })
+    });
+  }
   if (action === 'user-profile') return openUserProfile(id);
   const find = (key) => (adminState.cache[key] || []).find((item) => Number(item.id) === id);
   if (action === 'product-status' || action === 'delete-product') {

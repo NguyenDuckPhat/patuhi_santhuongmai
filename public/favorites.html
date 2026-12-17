@@ -90,6 +90,7 @@
               <div class="product-card">
                 <div class="product-img-wrapper">
                   <a href="/product/${p.id}"><img src="${img}" alt="${p.title}"></a>
+                  ${p.is_out_of_stock ? '<span class="product-stock-badge">Đã hết hàng</span>' : ''}
                   <button class="btn-favorite-icon active" onclick="removeFav(${p.id})">
                     <i class="bi bi-heart-fill"></i>
                   </button>

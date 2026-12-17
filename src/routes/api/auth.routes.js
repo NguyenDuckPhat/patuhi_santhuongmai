@@ -3,9 +3,14 @@ const router = express.Router();
 const authController = require('../../controllers/authController');
 const { authenticate } = require('../../middlewares/auth');
 const { registerRules, loginRules, validate } = require('../../middlewares/validator');
+const rateLimit = require('../../middlewares/rateLimit');
+const { verifyRecaptcha, getPublicConfig } = require('../../middlewares/recaptcha');
 
-router.post('/register', registerRules, validate, authController.register);
-router.post('/login', loginRules, validate, authController.login);
+const authRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
+
+router.get('/recaptcha-config', getPublicConfig);
+router.post('/register', authRateLimit, verifyRecaptcha, registerRules, validate, authController.register);
+router.post('/login', authRateLimit, verifyRecaptcha, loginRules, validate, authController.login);
 router.post('/logout', authController.logout);
 router.get('/me', authenticate, authController.getMe);
 

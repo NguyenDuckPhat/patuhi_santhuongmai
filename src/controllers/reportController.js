@@ -1,5 +1,6 @@
 const { getSequelize } = require('../config/database');
 const initModels = require('../models');
+const { getVisibleProductWhere } = require('../utils/productVisibility');
 
 const getModels = () => initModels(getSequelize());
 
@@ -79,6 +80,8 @@ const getMyReports = async (req, res) => {
           model: Product,
           as: 'product',
           attributes: ['id', 'title', 'price', 'status'],
+          where: getVisibleProductWhere(req.user),
+          required: false,
           include: [{ model: ProductImage, as: 'images', attributes: ['image_url'] }]
         }
       ],

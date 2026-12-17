@@ -74,8 +74,12 @@ const productRules = [
     .isLength({ max: 100 })
     .withMessage('Tên model tối đa 100 ký tự.'),
   body('price')
-    .isFloat({ min: 0 })
-    .withMessage('Giá sản phẩm phải là số không âm.'),
+    .custom(value => {
+      if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'string' && !value.trim())) return false;
+      const price = Number(value);
+      return Number.isFinite(price) && price >= 0;
+    })
+    .withMessage('Giá bán phải là số hợp lệ và không được âm.'),
   body('description')
     .trim()
     .isLength({ min: 10 })

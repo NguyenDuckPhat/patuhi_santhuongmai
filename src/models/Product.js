@@ -56,9 +56,28 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING(20),
         allowNull: true
       },
+      has_warranty: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+      warranty_duration: { type: DataTypes.STRING(100), allowNull: true },
+      warranty_policy: { type: DataTypes.TEXT, allowNull: true },
+      defect_details: { type: DataTypes.TEXT, allowNull: true },
+      accessories: { type: DataTypes.STRING(500), allowNull: true },
+      delivery_method: { type: DataTypes.STRING(20), allowNull: true },
+      delivery_details: { type: DataTypes.STRING(500), allowNull: true },
+      return_policy: { type: DataTypes.TEXT, allowNull: true },
+      is_negotiable: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       status: {
         type: DataTypes.ENUM('pending', 'approved', 'rejected', 'sold', 'hidden'),
         defaultValue: 'pending'
+      },
+      is_out_of_stock: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
+      },
+      quota_hidden: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
       },
       rejection_reason: {
         type: DataTypes.STRING(255),
@@ -68,6 +87,18 @@ module.exports = (sequelize) => {
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: false
+      },
+      bumped_at: {
+        type: DataTypes.DATE,
+        allowNull: true
+      },
+      featured_until: {
+        type: DataTypes.DATE,
+        allowNull: true
+      },
+      vip_until: {
+        type: DataTypes.DATE,
+        allowNull: true
       },
       views: {
         type: DataTypes.INTEGER,
