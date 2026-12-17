@@ -86,7 +86,8 @@ async function loadProductDetail(id) {
     }
 
     document.getElementById('detail-title').innerText = product.title;
-    document.getElementById('detail-price').innerText = PatuhiApp.formatPrice(product.price);
+  document.getElementById('detail-price').innerText = PatuhiApp.formatPrice(product.price);
+  renderPromotionExpiry(product, isOwner);
     document.getElementById('detail-location').innerText = product.location;
     document.getElementById('detail-time').innerText = PatuhiApp.formatTimeAgo(product.created_at || product.createdAt);
     document.getElementById('detail-views').innerText = product.views;
@@ -176,6 +177,30 @@ async function loadProductDetail(id) {
   }
 }
 
+function renderPromotionExpiry(product, isOwner) {
+  const existing = document.getElementById('promotion-expiry');
+  if (existing) existing.remove();
+  if (!isOwner) return;
+  const now = Date.now();
+  const promotions = [
+    ['VIP', product.vip_until],
+    ['Nổi bật', product.featured_until]
+  ].filter(([, value]) => value && new Date(value).getTime() > now);
+  if (!promotions.length) return;
+  const rows = promotions.map(([name, end]) => {
+    const days = Math.ceil((new Date(end).getTime() - now) / 86400000);
+    const urgent = days <= 3;
+    return `<span class="promotion-expiry-item${urgent ? ' urgent' : ''}"><i class="bi ${urgent ? 'bi-clock-history' : 'bi-calendar-check'}"></i>${name}: còn ${days} ngày${urgent ? ' · Sắp hết hạn' : ''}</span>`;
+  }).join(' ');
+  const info = document.createElement('div');
+  info.id = 'promotion-expiry';
+  info.className = 'd-flex flex-wrap gap-2 mt-2';
+  info.setAttribute('aria-label', 'Thời hạn quảng cáo');
+  const urgent = promotions.some(([, end]) => Math.ceil((new Date(end).getTime() - now) / 86400000) <= 3);
+  info.innerHTML = `<div class="promotion-expiry-card"><div class="promotion-expiry-title"><i class="bi ${urgent ? 'bi-exclamation-triangle-fill' : 'bi-megaphone-fill'}"></i><span>Thông báo</span></div><div class="small mt-1">${urgent ? 'Tin quảng cáo sắp hết hạn, bạn nên gia hạn để tiếp tục được ưu tiên hiển thị.' : 'Theo dõi thời hạn quảng cáo của tin đăng.'}</div><div class="promotion-expiry-items">${rows}</div></div>`;
+  document.getElementById('detail-price').insertAdjacentElement('afterend', info);
+}
+
 function renderProductStatus(product, canManage) {
   const panel = document.getElementById('detail-status-panel');
   const outOfStock = product.status === 'approved' && product.is_out_of_stock;
@@ -240,6 +265,32 @@ function renderProductActions(product, viewer, isOwner) {
       ? '<button class="btn btn-success fw-bold py-2 rounded-pill" onclick="openRealOrderModal()"><i class="bi bi-cart-check me-1"></i> \u0110\u1eb7t h\u00e0ng</button>'
       : '<button class="btn btn-warning text-dark fw-bold py-2 rounded-pill" onclick="openVirtualOrderModal()"><i class="bi bi-bag-check me-1"></i> T\u1ea1o \u0111\u01a1n \u0111\u1eb7t (tr\u1ea3i nghi\u1ec7m)</button>';
   actions.innerHTML = '<button class="btn btn-primary fw-bold py-2 rounded-pill" onclick="startChatWithSeller()"><i class="bi bi-chat-dots-fill me-1"></i> Chat v\u1edbi ng\u01b0\u1eddi b\u00e1n</button>' + orderButton;
+}
+
+async function changeProductAvailability(button) {
+  if (!currentProduct || button?.disabled) return;
+  const outOfStock = !currentProduct.is_out_of_stock;
+  button.disabled = true;
+  try {
+    const response = await fetch(`/api/products/${Number(currentProduct.id)}/availability`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ is_out_of_stock: outOfStock })
+    });
+    const json = await response.json();
+    if (!response.ok) throw new Error(json.message || 'Không thể thay đổi tình trạng hàng.');
+    currentProduct = { ...currentProduct, ...(json.data?.product || {}), is_out_of_stock: outOfStock };
+    renderProductStatus(currentProduct);
+    renderProductActions(currentProduct, PatuhiApp.currentUser, true);
+    PatuhiApp.showToast(json.message || (outOfStock ? 'Đã ngừng bán sản phẩm.' : 'Đã mở bán lại sản phẩm.'), 'success');
+  } catch (error) {
+    PatuhiApp.showToast(error.message || 'Không thể thay đổi tình trạng hàng.', 'danger');
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function renderSeller(product) {

@@ -9,6 +9,18 @@
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/product-image-viewer.css">
   <style>
+    #detail-status-panel { border: 0; border-left: 4px solid var(--status-color, #22c55e); border-radius: 12px; background: #f8fafc; color: #334155; box-shadow: 0 4px 14px rgba(15, 23, 42, .06); }
+    #detail-status-panel { padding: 13px 15px; }
+    #detail-status-panel .detail-status-heading { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: .9rem; font-weight: 700; color: #0f172a; }
+    #detail-status-panel .detail-status-heading strong { margin-left: auto; color: #15803d; }
+    #detail-status-panel .detail-status-icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #dcfce7; color: #16a34a; }
+    #detail-status-message { color: #64748b; line-height: 1.45; }
+    #promotion-expiry { margin-top: 12px; }
+    #promotion-expiry .promotion-expiry-card { border: 1px solid #fde68a; border-radius: 12px; background: #fffbeb; color: #78350f; padding: 12px 14px; }
+    #promotion-expiry .promotion-expiry-title { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #92400e; }
+    #promotion-expiry .promotion-expiry-items { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 9px; }
+    #promotion-expiry .promotion-expiry-item { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 5px 10px; background: #fff; border: 1px solid #fcd34d; font-size: .82rem; font-weight: 600; }
+    #promotion-expiry .promotion-expiry-item.urgent { color: #b91c1c; border-color: #fecaca; background: #fff1f2; }
     .main-img-box {
       position: relative;
       width: 100%;
@@ -324,16 +336,15 @@
           <div class="fs-3 fw-bold text-danger mb-3" id="detail-price"></div>
 
           <div class="alert mb-3" id="detail-status-panel" role="status" hidden>
-            <div class="d-flex align-items-start gap-2">
-              <i id="detail-status-icon" aria-hidden="true"></i>
-              <div class="flex-grow-1 text-break">
-                <div class="small mb-1">Trạng thái bài đăng: <strong id="detail-status"></strong></div>
-                <p class="small mb-0" id="detail-status-message"></p>
-                <p class="small mt-2 mb-0" id="detail-rejection-reason-row" hidden>
-                  <strong>Lý do từ chối:</strong> <span id="detail-rejection-reason"></span>
-                </p>
-              </div>
-            </div>
+<div class="detail-status-heading">
+<span class="detail-status-icon"><i id="detail-status-icon" aria-hidden="true"></i></span>
+<span>Trạng thái bài đăng</span>
+<strong id="detail-status"></strong>
+</div>
+<p class="small mt-2 mb-0" id="detail-status-message"></p>
+<p class="small mt-2 mb-0" id="detail-rejection-reason-row" hidden>
+<strong>Lý do từ chối:</strong> <span id="detail-rejection-reason"></span>
+</p>
           </div>
 
           <ul class="list-unstyled text-muted small mb-4">

@@ -234,8 +234,8 @@ const processPurchase = async (id, { actorId, action, adminNote = '', demo = fal
 };
 
 const confirmPayment = async (req, res, next) => {
-  if (process.env.NODE_ENV === 'production' || (process.env.NODE_ENV !== 'test' && process.env.PAYMENT_MODE !== 'sandbox')) {
-    return res.status(403).json({ success: false, message: 'Thanh toán cần được xác minh từ cổng thanh toán. Vui lòng sử dụng trang Hội viên & dịch vụ.' });
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ success: false, message: 'Thanh toán production cần được xác minh từ cổng thanh toán.' });
   }
   try {
     const { purchase, alreadyConfirmed } = await processPurchase(req.params.id, { actorId: req.user.id, action: 'approve', demo: true });
